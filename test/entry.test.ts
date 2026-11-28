@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { BOOT_GLOBAL, apply } from "../src/index.ts";
+import { BOOT_GLOBAL, Config, apply } from "../src/index.ts";
 
 interface FakeContext {
   ctx: any;
@@ -78,4 +78,11 @@ test("a credential change drops the cached catalog", () => {
   };
   listeners["credentials/reference-updated"]![0]!("CURSOR_API_KEY");
   assert.equal(invalidated, 1);
+});
+
+test("the context tier is a live setting, cwd stays deployment configuration", () => {
+  const schema: any = Config;
+  assert.equal(schema.dict.apiKeyEnv.meta.volatile, true);
+  assert.equal(schema.dict.context.meta.volatile, true);
+  assert.notEqual(schema.dict.cwd.meta.volatile, true);
 });

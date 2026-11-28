@@ -92,7 +92,9 @@
 
 ## 配置
 
-默认不用配：密钥在「设置 → 模型」里填，其余都能用默认值。设置页只提供密钥；`context`、`cwd`、`apiKeyEnv` 仍是 patch 级配置。需要时在 profile 的 `cordis.patch.yml` 覆盖插件这一行（patch 会替换整个 `config`，要写全）：
+默认不用配：密钥和上下文档位都在「设置 → 模型」的 Cursor 行里改，其余都能用默认值。**上下文档位**选「最小档 / 最大档」，或填一个 Cursor 目录里给出的档位（如 `300k`）；它按模型生效，例如 `grok-4.7` 的最小 / 最大档是 `256k` / `500k`。被 Cursor 拒绝的档位会自动降一档，之后 DSH 也按降档后的窗口计算压缩阈值。
+
+`apiKeyEnv`、`cwd` 仍是 patch 级配置。设置页写的是插件配置（`context`），和手改 patch 等价；`DSH_CURSOR_CONTEXT` 环境变量优先级更高，设了它时页面上的档位不生效。需要时在 profile 的 `cordis.patch.yml` 覆盖插件这一行（patch 会替换整个 `config`，要写全）：
 
 ```yaml
 - id: llm-cursor
@@ -106,7 +108,7 @@
 |---|---|---|---|
 | `apiKeyEnv` | `CURSOR_API_KEY` | | 存 key 的凭据名 / 环境变量名；设置页卡片跟着它走 |
 | `apiKey` | 无 | | 明文 key，只在前两者为空时使用，不推荐 |
-| `context` | `min` | `DSH_CURSOR_CONTEXT` | 上下文档位：`min`、`max` 或如 `300k`；被拒时自动降档 |
+| `context` | `min` | `DSH_CURSOR_CONTEXT` | 上下文档位：`min`、`max` 或如 `300k`；设置页可改，被拒时自动降档 |
 | `cwd` | 会话工作目录 | `DSH_CURSOR_CWD` | Cursor agent 的工作目录 |
 
 其他环境变量：`DSH_CURSOR_DEBUG=1` 输出调试日志到 stderr；`DSH_CURSOR_PREWARM=0` 关闭预热（插件加载后在后台预建一次 agent，省掉 Cursor SDK 首次约 8 秒的初始化）。
@@ -116,6 +118,8 @@
 - 设置页的密钥卡片需要 DSH Web 客户端（Desktop 或 `dsh web`）；无 Web 界面的 profile 仍用凭据文件、环境变量或 `apiKey`。
 - 文件附件、已卸载（offloaded）或读不出的图片不转给 Cursor，只留占位说明；重放历史时只带最后一条用户消息的图片。
 - 工具交接期间不报用量，上下文用量在 run 结束时更新。
+- 标题、压缩这类辅助调用只产出文本，插件不会给它们挂 DSH 工具，免得工具 schema 拖慢首次出字，也避免摘要模型转头去调工具。
+- 手动 `/compact` 要重放被压缩的历史，历史很长时仍可能超过界面的命令超时；超时后 Cursor 的 run 会被取消并显示 `Cursor run cancelled`，可以重试，或等自动压缩。
 - 不支持 `stop`（报 `UNSUPPORTED_OPTION`）；`temperature`、`maxTokens` 被忽略。
 
 ## 开发

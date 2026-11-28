@@ -71,6 +71,9 @@ let contextPreference = "min";
 
 export function setContextPreference(value: string | undefined): void {
   contextPreference = value?.trim() || "min";
+  // A new preference is a new attempt at the offered tiers: forget a step-down
+  // that belonged to the previous value, or the user could never move back up.
+  workingContext.clear();
 }
 
 /** `min` (default), `max`, or an offered value such as `300k`. Unknown values mean `min`. */
@@ -186,8 +189,15 @@ export function modelNames(models: CatalogModel[]): Map<string, string> {
   return new Map(models.map((m) => [m.id, count.get(base(m))! > 1 ? `${base(m)} (${m.id})` : base(m)]));
 }
 
-export function contextWindow(model: any): number {
-  return preferredContext(find(defsOf(model), "context"))?.tokens ?? 200_000;
+/**
+ * Context capacity DSH should budget against. A tier Cursor refused is remembered per
+ * model; advertising the refused (larger) window would let the request outgrow what the
+ * account can actually use before auto-compaction fires.
+ */
+export function contextWindow(model: any, id?: string): number {
+  const known = workingContext.get(id ?? (typeof model?.id === "string" ? model.id : ""));
+  const steppedDown = known ? tokens(known) : undefined;
+  return steppedDown ?? preferredContext(find(defsOf(model), "context"))?.tokens ?? 200_000;
 }
 
 /** Shown until the live catalog loads (no key yet, or offline). */

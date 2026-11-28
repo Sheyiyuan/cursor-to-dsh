@@ -13,7 +13,9 @@
  *   correctness never depends on the cache.
  *
  * Calls without a session id, and auxiliary calls (titles, compaction), get a session keyed
- * by their opening, closed once they finish.
+ * by their opening, closed once they finish. Auxiliary calls only produce text, so their
+ * agent is created without DSH's tool schemas: a summarizer must not call a tool, and the
+ * smaller request reaches its first token sooner.
  */
 import { isRejectedParams, modelParams, resolveModelId, smallerContext, workingContext, type Param } from "./models.ts";
 import {
@@ -267,13 +269,14 @@ async function openSession(
   modelId: string,
   params: Param[] | undefined,
   t: Transcript,
+  tools: any[],
   apiKey: string,
   cwd: string,
   deps: TurnDeps,
 ): Promise<CursorSession> {
   const s = new CursorSession(key, signatureOf(modelId, params), params);
   s.systemPrompt = t.systemPrompt;
-  const { local } = syncTools(s, t.tools);
+  const { local } = syncTools(s, tools);
   s.agent = await deps.createAgent({
     model: { id: modelId, ...(params?.length ? { params } : {}) },
     apiKey,
@@ -334,6 +337,8 @@ export async function runTurn(opts: {
   model: { id: string; cursorParameters?: unknown };
   transcript: Transcript;
   reasoning?: string;
+  /** DSH's `GenerateOptions.purpose`; any value marks an auxiliary, text-only call. */
+  purpose?: string;
   signal?: AbortSignal;
   apiKey: string | undefined;
   sessionKey: string;
@@ -344,6 +349,11 @@ export async function runTurn(opts: {
   const { model, apiKey, sessionKey, cwd, deps, reply, signal } = opts;
   const t = opts.transcript;
   const modelId = resolveModelId(model.id);
+  const auxiliary = typeof opts.purpose === "string" && opts.purpose.length > 0;
+  // Auxiliary calls never execute a tool, and their prompt is the only thing that matters.
+  // Their agent still uses the session's cwd: the Cursor SDK keys its agent store by it,
+  // and a synthetic empty directory has no store to reuse.
+  const tools = auxiliary ? [] : t.tools;
   if (!apiKey) {
     return reply.finish("error", "No Cursor API key. Store CURSOR_API_KEY in DSH credentials or export it before launching DSH.", ERROR_CODES.missingKey);
   }
@@ -353,7 +363,7 @@ export async function runTurn(opts: {
   if (known) params = params?.map((p) => (p.id === "context" ? { id: p.id, value: known } : p));
   const signature = signatureOf(modelId, params);
 
-  const transcriptTokens = () => estimateTranscript(t.systemPrompt, t.tools, t.messages, reply.content);
+  const transcriptTokens = () => estimateTranscript(t.systemPrompt, tools, t.messages, reply.content);
   const contextTokens = () => transcriptTokens() + cursorOverhead(modelId);
 
   const send = async (s: CursorSession, text: string, images: Image[] | undefined, sendOptions: any) =>
@@ -371,7 +381,7 @@ export async function runTurn(opts: {
     if (addition === undefined) plan = { kind: "fresh" };
     else note = addition;
   }
-  debug(`turn key=${sessionKey.slice(0, 12)} msgs=${t.messages.length} seen=${s?.seen.length ?? "-"} plan=${plan.kind}`);
+  debug(`turn key=${sessionKey.slice(0, 12)} msgs=${t.messages.length} seen=${s?.seen.length ?? "-"} plan=${plan.kind}${auxiliary ? ` purpose=${opts.purpose}` : ""}`);
   if (s && plan.kind === "fresh") {
     dropSession(s);
     s = undefined;
@@ -384,25 +394,25 @@ export async function runTurn(opts: {
   try {
     if (!s || plan.kind === "fresh") {
       const started = Date.now();
-      s = await openSession(sessionKey, modelId, params, t, apiKey, cwd, deps);
+      s = await openSession(sessionKey, modelId, params, t, tools, apiKey, cwd, deps);
       const created = Date.now();
       s.busy = true;
       await sendFirst(s);
-      debug(`fresh key=${sessionKey.slice(0, 12)} create=${created - started}ms send=${Date.now() - created}ms chars=${renderTranscript(t.systemPrompt, t.messages).length} tools=${t.tools.length}`);
+      debug(`fresh key=${sessionKey.slice(0, 12)} create=${created - started}ms send=${Date.now() - created}ms chars=${renderTranscript(t.systemPrompt, t.messages).length} tools=${tools.length}${auxiliary ? ` purpose=${opts.purpose}` : ""}`);
       freshRun = true;
     } else if (plan.kind === "send") {
       s.busy = true;
-      const text = [note, addedToolsNote(s, t.tools), plan.text].filter(Boolean).join("\n\n");
-      s.startRun(await send(s, text, plan.images, syncTools(s, t.tools)));
+      const text = [note, addedToolsNote(s, tools), plan.text].filter(Boolean).join("\n\n");
+      s.startRun(await send(s, text, plan.images, syncTools(s, tools)));
       s.systemPrompt = t.systemPrompt;
-    } else if (note || s.toolsKey !== toolsKeyOf(t.tools)) {
+    } else if (note || s.toolsKey !== toolsKeyOf(tools)) {
       s.busy = true;
       debug(`tools or system prompt changed mid-run key=${sessionKey.slice(0, 12)}`);
-      if (await continueWithNewTools(s, plan.results, t.tools, note, send)) {
+      if (await continueWithNewTools(s, plan.results, tools, note, send)) {
         s.systemPrompt = t.systemPrompt;
       } else {
         dropSession(s);
-        s = await openSession(sessionKey, modelId, params, t, apiKey, cwd, deps);
+        s = await openSession(sessionKey, modelId, params, t, tools, apiKey, cwd, deps);
         s.busy = true;
         await sendFirst(s);
         freshRun = true;
@@ -477,7 +487,7 @@ export async function runTurn(opts: {
       if (lower) {
         workingContext.set(modelId, lower.find((p) => p.id === "context")!.value);
         dropSession(s);
-        s = await openSession(sessionKey, modelId, lower, t, apiKey, cwd, deps);
+        s = await openSession(sessionKey, modelId, lower, t, tools, apiKey, cwd, deps);
         s.busy = true;
         await sendFirst(s);
         s.seen = t.messages.map(fingerprint);

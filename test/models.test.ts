@@ -11,6 +11,7 @@ import {
   resolveModelId,
   setContextPreference,
   smallerContext,
+  workingContext,
 } from "../src/models.ts";
 
 const v = (...values: string[]) => values.map((value) => ({ value }));
@@ -90,4 +91,17 @@ test("DSH reasoning efforts follow Cursor's offered values, least to greatest", 
 test("the `on` effort turns a thinking-only model's switch on", () => {
   const defs = [{ id: "thinking", values: v("true", "false") }];
   assert.deepEqual(modelParams({ cursorParameters: defs }, "on"), [{ id: "thinking", value: "true" }]);
+});
+
+test("a refused context tier is the capacity DSH budgets against", () => {
+  const def = { id: "context", values: v("200k", "300k", "1m") };
+  const model = { id: "claude", cursorParameters: [def] };
+  workingContext.set("claude", "300k");
+  try {
+    assert.equal(contextWindow(model, "claude"), 300_000);
+  } finally {
+    setContextPreference(undefined);
+  }
+  assert.equal(workingContext.has("claude"), false, "a new preference retries the offered tiers");
+  assert.equal(contextWindow(model, "claude"), 200_000);
 });

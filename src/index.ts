@@ -36,7 +36,7 @@ export interface Config {
 export const Config: Schema<Config> = Schema.object({
   apiKeyEnv: Schema.string().role("credential-ref").default("CURSOR_API_KEY").description("Credential / environment variable that holds the Cursor API key.").volatile(),
   apiKey: Schema.string().role("secret").description("Cursor API key, used only when the credential and environment are empty."),
-  context: Schema.string().default("min").description("Cursor context tier: min, max, or an offered value such as 300k."),
+  context: Schema.string().default("min").description("Cursor context tier: min, max, or an offered value such as 300k.").volatile(),
   cwd: Schema.string().description("Cursor agent working directory; default is the session's directory."),
 }) as any;
 

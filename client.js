@@ -17,7 +17,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useState } = React
+    const { useCallback, useEffect, useState } = React
 
     /** Locale dictionary namespace owned by this package. */
     const NS = 'cursor-to-dsh'
@@ -38,6 +38,10 @@ window.__ModuleLoader__.load({
     const KEY_PATTERN = /^[\x21-\x7E]+$/
     /** Credential references are POSIX-style names; a published value has to be one to be used. */
     const KEY_REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
+    /** `context` config values: a named end of the model's tier list, or one offered tier. */
+    const CONTEXT_PATTERN = /^(min|max|\d+(?:\.\d+)?[km])$/i
+    /** The Host default when the settings namespace has no stored `context`. */
+    const CONTEXT_DEFAULT = 'min'
 
     const zh = {
       apiKey: 'API Key',
@@ -56,6 +60,16 @@ window.__ModuleLoader__.load({
       errorEmpty: '请输入 API Key。',
       errorFormat: 'API Key 只能包含可见 ASCII 字符（不含空格）。',
       errorHost: '保存密钥失败。',
+      context: '上下文',
+      contextCurrent: '当前：{value}',
+      contextMin: '最小档 (min)',
+      contextMax: '最大档 (max)',
+      contextCustom: '指定档位…',
+      contextPlaceholder: '例如 300k',
+      contextHint: 'min / max 按模型目录取最小 / 最大档位；也可填 300k 这样的档位。模型拒绝时自动降一档。',
+      contextFormat: '档位需为 min、max，或 300k / 1m 这样的值。',
+      contextSaved: '上下文档位已保存。',
+      contextError: '保存上下文档位失败。',
     }
 
     const en = {
@@ -75,6 +89,16 @@ window.__ModuleLoader__.load({
       errorEmpty: 'Enter an API key.',
       errorFormat: 'An API key holds only printable ASCII characters (no spaces).',
       errorHost: 'Saving the key failed.',
+      context: 'Context',
+      contextCurrent: 'Current: {value}',
+      contextMin: 'Smallest tier (min)',
+      contextMax: 'Largest tier (max)',
+      contextCustom: 'Specific tier…',
+      contextPlaceholder: 'e.g. 300k',
+      contextHint: 'min / max take the model catalog’s smallest / largest tier; a tier such as 300k is used as offered. A refused tier steps down automatically.',
+      contextFormat: 'Use min, max, or a tier such as 300k / 1m.',
+      contextSaved: 'Context tier saved.',
+      contextError: 'Saving the context tier failed.',
     }
 
     /** One card block; styles are component-local so unmounting removes them. */
@@ -117,6 +141,21 @@ window.__ModuleLoader__.load({
 .ctd-key-danger:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent); }
 .ctd-key-note { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
 .ctd-key-error { color: var(--dsw-alias-state-error-primary); }
+.ctd-ctx { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--dsw-alias-border-l2); font-size: 13px; line-height: 20px; }
+.ctd-ctx-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ctd-ctx-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.ctd-ctx-row { display: flex; align-items: center; gap: 6px; }
+.ctd-ctx-select, .ctd-ctx-input {
+  box-sizing: border-box; height: 32px; min-width: 0; padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px;
+  font: inherit; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+}
+.ctd-ctx-select { flex: 1 1 auto; cursor: pointer; }
+.ctd-ctx-input { flex: 1 1 96px; }
+.ctd-ctx-input::placeholder { color: var(--dsw-alias-label-secondary); }
+.ctd-ctx-select:focus, .ctd-ctx-input:focus { outline: none; border-color: var(--dsw-alias-brand-primary); }
+.ctd-ctx-select:disabled, .ctd-ctx-input:disabled { opacity: 0.6; }
+.ctd-ctx-saved { color: var(--dsw-alias-state-success-primary); }
 `
 
     /** Eye / eye-off glyph for the reveal toggle. */
@@ -160,6 +199,52 @@ window.__ModuleLoader__.load({
       const configured = local === undefined ? props.keyConfigured === true : local === 'saved'
       const value = draft.trim()
       const canSave = value.length > 0 && busy === undefined
+
+      const [ctxValue, setCtxValue] = useState(undefined)
+      const [ctxMode, setCtxMode] = useState('min')
+      const [ctxDraft, setCtxDraft] = useState('')
+      const [ctxBusy, setCtxBusy] = useState(false)
+      const [ctxNote, setCtxNote] = useState(undefined)
+
+      useEffect(() => {
+        let live = true
+        Promise.resolve()
+          .then(() => props.loadContext())
+          .then((raw) => {
+            if (!live) return
+            const stored = typeof raw === 'string' && raw.trim() ? raw.trim().toLowerCase() : CONTEXT_DEFAULT
+            const mode = stored === 'min' || stored === 'max' ? stored : 'custom'
+            setCtxValue(stored)
+            setCtxMode(mode)
+            setCtxDraft(mode === 'custom' ? stored : '')
+          })
+          .catch(() => { if (live) setCtxValue(CONTEXT_DEFAULT) })
+        return () => { live = false }
+      }, [])
+
+      const commitContext = useCallback(async () => {
+        if (ctxBusy) return
+        const next = ctxMode === 'custom' ? ctxDraft.trim().toLowerCase() : ctxMode
+        if (!CONTEXT_PATTERN.test(next)) {
+          setCtxNote({ kind: 'error', text: t('contextFormat') })
+          return
+        }
+        setCtxBusy(true)
+        setCtxNote(undefined)
+        try {
+          const answer = await props.saveContext(next)
+          if (answer.code !== undefined) {
+            setCtxNote({ kind: 'error', text: answer.message || t('contextError') })
+            return
+          }
+          setCtxValue(next)
+          setCtxNote({ kind: 'saved', text: t('contextSaved') })
+        } catch (thrown) {
+          setCtxNote({ kind: 'error', text: messageOf(thrown) || t('contextError') })
+        } finally {
+          setCtxBusy(false)
+        }
+      }, [ctxBusy, ctxMode, ctxDraft, props.saveContext, t])
 
       const close = useCallback(() => {
         setEditing(false)
@@ -213,6 +298,51 @@ window.__ModuleLoader__.load({
         ? null
         : h('p', { className: 'ctd-key-note ctd-key-error', role: 'alert' }, error)
 
+      const contextBlock = h('div', { className: 'ctd-ctx' },
+        h('div', { className: 'ctd-ctx-head' },
+          h('span', { className: 'ctd-key-label' }, t('context')),
+          h('span', { className: 'ctd-ctx-current', title: ctxValue || CONTEXT_DEFAULT },
+            t('contextCurrent').replace('{value}', ctxValue || CONTEXT_DEFAULT))),
+        h('div', { className: 'ctd-ctx-row' },
+          h('select', {
+            className: 'ctd-ctx-select',
+            value: ctxMode,
+            'aria-label': t('context'),
+            disabled: ctxBusy,
+            onChange: (event) => { setCtxMode(event.target.value); setCtxNote(undefined) },
+          },
+            h('option', { value: 'min' }, t('contextMin')),
+            h('option', { value: 'max' }, t('contextMax')),
+            h('option', { value: 'custom' }, t('contextCustom'))),
+          ctxMode === 'custom'
+            ? h('input', {
+                className: 'ctd-ctx-input',
+                type: 'text',
+                value: ctxDraft,
+                placeholder: t('contextPlaceholder'),
+                spellCheck: false,
+                autoCapitalize: 'off',
+                autoCorrect: 'off',
+                'aria-label': t('contextCustom'),
+                disabled: ctxBusy,
+                onChange: (event) => { setCtxDraft(event.target.value); setCtxNote(undefined) },
+                onKeyDown: (event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    void commitContext()
+                  }
+                },
+              })
+            : null,
+          button('ctd-key-primary', ctxBusy ? t('saving') : t('save'), () => { void commitContext() }, ctxBusy)),
+        h('p', { className: 'ctd-key-note' }, t('contextHint')),
+        ctxNote === undefined
+          ? null
+          : h('p', {
+              className: `ctd-key-note ${ctxNote.kind === 'error' ? 'ctd-key-error' : 'ctd-ctx-saved'}`,
+              role: ctxNote.kind === 'error' ? 'alert' : undefined,
+            }, ctxNote.text))
+
       if (configured && !editing) {
         return h('div', { className: 'ctd-key' },
           h('style', null, CSS),
@@ -225,7 +355,8 @@ window.__ModuleLoader__.load({
               h('span', { className: 'ctd-key-ref', title: keyRef }, keyRef)),
             button(undefined, t('replace'), () => { setError(undefined); setEditing(true) }, busy !== undefined),
             button('ctd-key-danger', busy === 'clear' ? t('clearing') : t('clear'), () => { void remove() }, busy !== undefined)),
-          errorLine)
+          errorLine,
+          contextBlock)
       }
 
       return h('div', { className: 'ctd-key' },
@@ -269,11 +400,12 @@ window.__ModuleLoader__.load({
             }, h(EyeIcon, { off: revealed }))),
           editing ? button(undefined, t('cancel'), close, busy !== undefined) : null,
           button('ctd-key-primary', busy === 'save' ? t('saving') : t('save'), () => { void commit() }, !canSave)),
-        errorLine || h('p', { className: 'ctd-key-note' }, t('hint').replace('{ref}', keyRef)))
+        errorLine || h('p', { className: 'ctd-key-note' }, t('hint').replace('{ref}', keyRef)),
+        contextBlock)
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.credentials'],
+      inject: ['slots', 'locale', 'remote', 'remote.credentials', 'remote.settings'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'cursor-to-dsh: copy')
 
@@ -308,15 +440,34 @@ window.__ModuleLoader__.load({
           }
         }
 
+        /** The `context` value stored in this plugin's settings namespace, or the Host default. */
+        const loadContext = async () => {
+          const response = await ctx.remote.settings.describe()
+          if (response?.ok !== true) throw new Error(response?.error?.message || 'settings unavailable')
+          const namespace = (response.value?.namespaces ?? []).find((entry) => entry.ns === SETTINGS_NS)
+          const stored = namespace?.value?.context
+          return typeof stored === 'string' && stored.trim() ? stored.trim() : CONTEXT_DEFAULT
+        }
+
+        /** Persist the context tier; the settings write hot-reloads the Host half. */
+        const saveContext = async (value) => {
+          try {
+            const response = await ctx.remote.settings.mutate(SETTINGS_NS, [{ op: 'set', path: ['context'], value }], undefined)
+            return response && response.ok ? {} : refused(response?.error?.message)
+          } catch (error) {
+            return refused(error)
+          }
+        }
+
         ctx.slots.inject(SLOT, () => ctx.slots.register({
           name: SLOT,
           key: SETTINGS_NS,
           locale: NS,
-          inject: () => ({ keyRef: keyRef(), save, clear }),
+          inject: () => ({ keyRef: keyRef(), save, clear, loadContext, saveContext }),
         }, CursorKeyCard))
       },
       /** Pure seams for the unit tests; the browser half itself only needs `apply`. */
-      testing: { KEY_PATTERN, DEFAULT_KEY_REF, SETTINGS_NS, SLOT, BOOT_GLOBAL },
+      testing: { KEY_PATTERN, CONTEXT_PATTERN, CONTEXT_DEFAULT, DEFAULT_KEY_REF, SETTINGS_NS, SLOT, BOOT_GLOBAL },
     }
   },
 })

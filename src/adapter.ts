@@ -63,7 +63,7 @@ export class CursorAdapter extends LlmAdapter {
       id: model,
       name: modelNames(models).get(model) ?? model,
       inputModalities: this.modalities(),
-      context: { contextWindow: contextWindow(m) },
+      context: { contextWindow: contextWindow(m, model) },
       systemPromptUpdate: "in-history",
     };
     const reasoning = reasoningInfo(m);
@@ -81,6 +81,7 @@ export class CursorAdapter extends LlmAdapter {
       model: { id: options.model, cursorParameters: model?.parameters },
       transcript,
       reasoning: options.reasoningEffort,
+      purpose: options.purpose,
       signal: options.signal,
       apiKey,
       sessionKey: sessionKeyFor(sessionId, transcript, options.purpose),

@@ -495,3 +495,19 @@ test("prewarm runs after a live catalog, not on the fallback catalog", async () 
   await adapterFor(cursor, { prewarm: (o: any) => warmed.push(o), resolveApiKey: async () => undefined }).listModels("cursor");
   assert.equal(warmed.length, 1);
 });
+
+test("a compaction call is text-only: no DSH tools", async () => {
+  const cursor = fakeCursor(async function* () {
+    yield say("summary");
+  });
+  const r = await call(adapterFor(cursor), [user("Sum up this conversation")], {
+    purpose: "compaction",
+    tools: [readTool],
+  });
+  assert.equal(r.text, "summary");
+  assert.equal(cursor.created.length, 1);
+  assert.equal(cursor.created[0].local.customTools, undefined, "no custom tools for a summary");
+  assert.equal(cursor.created[0].local.cwd, "/work", "the session cwd, where the SDK keeps its agent store");
+  assert.match(cursor.sends[0], /Sum up this conversation/);
+  assert.equal(cursorSessionCount(), 0, "the auxiliary agent is closed");
+});

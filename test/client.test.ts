@@ -19,6 +19,7 @@ interface Harness {
   dictionaries: any[];
   written: { ref: string; value: string }[];
   removed: string[];
+  settingsWrites: { ns: string; ops: any[]; revision: unknown }[];
 }
 
 /** The baseline modules the shell's frozen table hands a factory; the card only renders. */
@@ -26,6 +27,7 @@ const react = {
   createElement: () => null,
   useState: (initial: unknown) => [initial, () => {}],
   useCallback: (callback: unknown) => callback,
+  useEffect: () => {},
 };
 
 /** Evaluate `client.js` against a stub loader, returning the definition and its page realm. */
@@ -39,7 +41,13 @@ function load(): { definition: ClientDefinition; page: any } {
 }
 
 /** Apply the plugin to a fake browser context and record what it registered. */
-function harness(options: { boot?: unknown; set?: (ref: string, value: string) => Promise<unknown>; unset?: (ref: string) => Promise<unknown> } = {}): Harness {
+function harness(options: {
+  boot?: unknown;
+  set?: (ref: string, value: string) => Promise<unknown>;
+  unset?: (ref: string) => Promise<unknown>;
+  describe?: () => Promise<unknown>;
+  mutate?: (ns: string, ops: any[], revision: unknown) => Promise<unknown>;
+} = {}): Harness {
   const { definition, page } = load();
   assert.equal(definition.id, "cursor-to-dsh");
   if (options.boot !== undefined) page.__DSH_CURSOR_TO_DSH__ = options.boot;
@@ -49,6 +57,7 @@ function harness(options: { boot?: unknown; set?: (ref: string, value: string) =
   });
   const written: Harness["written"] = [];
   const removed: Harness["removed"] = [];
+  const settingsWrites: Harness["settingsWrites"] = [];
   const registrations: any[] = [];
   const dictionaries: any[] = [];
   plugin.apply({
@@ -63,6 +72,16 @@ function harness(options: { boot?: unknown; set?: (ref: string, value: string) =
       },
     },
     remote: {
+      settings: {
+        describe: async () => (await options.describe?.()) ?? {
+          ok: true,
+          value: { namespaces: [{ ns: "llm-cursor", value: { context: "min" } }] },
+        },
+        mutate: async (ns: string, ops: any[], revision: unknown) => {
+          settingsWrites.push({ ns, ops, revision });
+          return (await options.mutate?.(ns, ops, revision)) ?? { ok: true, value: { ns } };
+        },
+      },
       credentials: {
         set: async (ref: string, value: string) => {
           written.push({ ref, value });
@@ -85,12 +104,12 @@ function harness(options: { boot?: unknown; set?: (ref: string, value: string) =
       },
     },
   });
-  return { plugin, registrations, dictionaries, written, removed };
+  return { plugin, registrations, dictionaries, written, removed, settingsWrites };
 }
 
 test("the card registers into the Cursor row's settings namespace", () => {
   const { plugin, registrations, dictionaries } = harness();
-  assert.deepEqual([...plugin.inject].sort(), ["locale", "remote", "remote.credentials", "slots"]);
+  assert.deepEqual([...plugin.inject].sort(), ["locale", "remote", "remote.credentials", "remote.settings", "slots"]);
   assert.equal(dictionaries.length, 1);
   assert.equal(dictionaries[0].ns, "cursor-to-dsh");
   for (const key of Object.keys(dictionaries[0].dicts.zh)) {
@@ -141,4 +160,46 @@ test("empty, non-ASCII and Host-refused keys answer with their own codes", async
   assert.equal(answer.message, "Credential storage is read-only");
   const thrown = harness({ set: async () => { throw new Error("offline"); } }).registrations[0].registration.inject();
   assert.equal((await thrown.save("key_abc")).message, "offline");
+});
+
+test("the context control reads and writes the plugin's settings namespace", async () => {
+  const { plugin, registrations, settingsWrites } = harness({
+    describe: async () => ({ ok: true, value: { namespaces: [{ ns: "llm-cursor", value: { context: "max" } }] } }),
+  });
+  const injected = registrations[0].registration.inject();
+  assert.equal(await injected.loadContext(), "max");
+
+  const answer = await injected.saveContext("300k");
+  assert.equal(answer.code, undefined);
+  assert.equal(settingsWrites.length, 1);
+  assert.equal(settingsWrites[0]!.ns, "llm-cursor");
+  assert.equal(settingsWrites[0]!.revision, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(settingsWrites[0]!.ops)),
+    [{ op: "set", path: ["context"], value: "300k" }]);
+  assert.equal(plugin.testing.SETTINGS_NS, "llm-cursor");
+});
+
+test("an absent or unreadable context value falls back to the Host default", async () => {
+  const missing = harness({
+    describe: async () => ({ ok: true, value: { namespaces: [{ ns: "llm-cursor", value: {} }] } }),
+  }).registrations[0].registration.inject();
+  assert.equal(await missing.loadContext(), "min");
+
+  const unreadable = harness({ describe: async () => ({ ok: false, error: { message: "no settings" } }) })
+    .registrations[0].registration.inject();
+  await assert.rejects(() => unreadable.loadContext(), /no settings/);
+});
+
+test("a refused context write keeps its Host message", async () => {
+  const refused = harness({ mutate: async () => ({ ok: false, error: { message: "settings are read-only" } }) })
+    .registrations[0].registration.inject();
+  const answer = await refused.saveContext("max");
+  assert.equal(answer.code, "host");
+  assert.equal(answer.message, "settings are read-only");
+});
+
+test("context values accept named ends and tiers, and reject junk", () => {
+  const { plugin } = harness();
+  for (const value of ["min", "max", "300k", "1m", "500K", "1.5m"]) assert.ok(plugin.testing.CONTEXT_PATTERN.test(value), value);
+  for (const value of ["", "small", "300", "300 kb", "300q"]) assert.ok(!plugin.testing.CONTEXT_PATTERN.test(value), value);
 });
