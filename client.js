@@ -42,6 +42,8 @@ window.__ModuleLoader__.load({
     const CONTEXT_PATTERN = /^(min|max|\d+(?:\.\d+)?[km])$/i
     /** The Host default when the settings namespace has no stored `context`. */
     const CONTEXT_DEFAULT = 'min'
+    /** Common offered tiers; `min`/`max` cover every model, these shorten the common pick. */
+    const CONTEXT_TIERS = ['min', 'max', '200k', '256k', '272k', '300k', '500k', '1m']
 
     const zh = {
       apiKey: 'API Key',
@@ -70,6 +72,8 @@ window.__ModuleLoader__.load({
       contextFormat: '档位需为 min、max，或 300k / 1m 这样的值。',
       contextSaved: '上下文档位已保存。',
       contextError: '保存上下文档位失败。',
+      contextQuickTitle: 'Cursor 上下文档位',
+      contextQuickPrompt: '输入上下文档位，如 300k',
     }
 
     const en = {
@@ -99,6 +103,8 @@ window.__ModuleLoader__.load({
       contextFormat: 'Use min, max, or a tier such as 300k / 1m.',
       contextSaved: 'Context tier saved.',
       contextError: 'Saving the context tier failed.',
+      contextQuickTitle: 'Cursor context tier',
+      contextQuickPrompt: 'Enter a context tier, such as 300k',
     }
 
     /** One card block; styles are component-local so unmounting removes them. */
@@ -156,6 +162,18 @@ window.__ModuleLoader__.load({
 .ctd-ctx-select:focus, .ctd-ctx-input:focus { outline: none; border-color: var(--dsw-alias-brand-primary); }
 .ctd-ctx-select:disabled, .ctd-ctx-input:disabled { opacity: 0.6; }
 .ctd-ctx-saved { color: var(--dsw-alias-state-success-primary); }
+.ctd-quick { display: inline-flex; align-items: center; gap: 4px; height: 28px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.ctd-quick-label { flex: none; }
+.ctd-quick-select {
+  box-sizing: border-box; height: 26px; max-width: 104px; padding: 0 4px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px;
+  background: transparent; color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.ctd-quick-select:focus { outline: none; border-color: var(--dsw-alias-brand-primary); }
+.ctd-quick-select:disabled { opacity: 0.6; cursor: default; }
+.ctd-quick-note { flex: none; font-size: 12px; color: var(--dsw-alias-state-error-primary); }
+.ctd-quick-ok { color: var(--dsw-alias-state-success-primary); }
 `
 
     /** Eye / eye-off glyph for the reveal toggle. */
@@ -404,6 +422,113 @@ window.__ModuleLoader__.load({
         contextBlock)
     }
 
+    /**
+     * Compact composer control: the Cursor context tier next to the model seat.
+     * Only rendered while the session's durable selection names the cursor provider.
+     * @param props - the slot's injected settings callbacks plus the session model directory.
+     */
+    function CursorContextControl(props) {
+      const t = typeof props.t === 'function' ? props.t : (key) => key
+      const [value, setValue] = useState(undefined)
+      const [visible, setVisible] = useState(false)
+      const [busy, setBusy] = useState(false)
+      const [note, setNote] = useState(undefined)
+      const current = typeof value === 'string' && value ? value : CONTEXT_DEFAULT
+
+      useEffect(() => {
+        let live = true
+        Promise.resolve()
+          .then(() => props.loadContext())
+          .then((raw) => {
+            if (!live) return
+            setValue(typeof raw === 'string' && raw.trim() ? raw.trim().toLowerCase() : CONTEXT_DEFAULT)
+          })
+          .catch(() => { if (live) setValue(CONTEXT_DEFAULT) })
+        return () => { live = false }
+      }, [])
+
+      useEffect(() => {
+        const store = props.directory
+        if (!store || typeof store.getSnapshot !== 'function') return
+        const read = () => {
+          const selection = store.getSnapshot()?.current
+          setVisible(selection?.provider === 'cursor')
+        }
+        read()
+        const off = typeof store.subscribe === 'function' ? store.subscribe(read) : undefined
+        return () => { if (typeof off === 'function') off() }
+      }, [props.directory])
+
+      useEffect(() => {
+        if (note === undefined) return
+        const timer = setTimeout(() => setNote(undefined), 2500)
+        return () => clearTimeout(timer)
+      }, [note])
+
+      const commit = async (next) => {
+        const previous = current
+        setValue(next)
+        setBusy(true)
+        setNote(undefined)
+        try {
+          const answer = await props.saveContext(next)
+          if (answer.code !== undefined) {
+            setValue(previous)
+            setNote({ kind: 'error', text: answer.message || t('contextError') })
+          } else {
+            setNote({ kind: 'ok', text: t('contextSaved') })
+          }
+        } catch (thrown) {
+          setValue(previous)
+          setNote({ kind: 'error', text: messageOf(thrown) || t('contextError') })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      if (!visible) return null
+
+      const tiers = CONTEXT_TIERS.includes(current) ? CONTEXT_TIERS : [...CONTEXT_TIERS, current]
+      const onChange = (event) => {
+        const next = event.target.value
+        if (next !== 'custom') {
+          void commit(next)
+          return
+        }
+        const typed = typeof window !== 'undefined' && typeof window.prompt === 'function'
+          ? window.prompt(t('contextQuickPrompt'), current === 'min' || current === 'max' ? '' : current)
+          : null
+        if (typed === null || typed === undefined) {
+          event.target.value = current
+          return
+        }
+        const normalized = typed.trim().toLowerCase()
+        if (!CONTEXT_PATTERN.test(normalized)) {
+          setNote({ kind: 'error', text: t('contextFormat') })
+          event.target.value = current
+          return
+        }
+        void commit(normalized)
+      }
+
+      return h('label', { className: 'ctd-quick', title: t('contextQuickTitle') },
+        h('span', { className: 'ctd-quick-label' }, t('context')),
+        h('select', {
+          className: 'ctd-quick-select',
+          value: current,
+          'aria-label': t('contextQuickTitle'),
+          disabled: busy,
+          onChange,
+        },
+          tiers.map((tier) => h('option', { key: tier, value: tier },
+            tier === 'min' ? t('contextMin') : tier === 'max' ? t('contextMax') : tier)),
+          h('option', { value: 'custom' }, t('contextCustom'))),
+        note === undefined ? null : h('span', {
+          className: `ctd-quick-note${note.kind === 'ok' ? ' ctd-quick-ok' : ''}`,
+          role: note.kind === 'error' ? 'alert' : undefined,
+        }, note.kind === 'ok' ? '✓' : '!'))
+    }
+
     return {
       inject: ['slots', 'locale', 'remote', 'remote.credentials', 'remote.settings'],
       apply(ctx) {
@@ -465,6 +590,28 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({ keyRef: keyRef(), save, clear, loadContext, saveContext }),
         }, CursorKeyCard))
+
+        // A compact tier picker next to the composer's model seat. The model menu itself
+        // only exposes a non-interactive label slot, so this is the closest official seam.
+        ctx.inject(['slots', 'modelDirectories'], (scope) => {
+          const models = scope.modelDirectories
+          scope.slots.inject('conversation.input.right', () => scope.slots.register({
+            name: 'conversation.input.right',
+            id: 'cursor-context',
+            order: 40,
+            label: 'Cursor context',
+            locale: NS,
+            inject: (sessionId) => {
+              let directory
+              try {
+                directory = models.directoryFor(sessionId).store
+              } catch {
+                directory = undefined
+              }
+              return { directory, loadContext, saveContext }
+            },
+          }, CursorContextControl))
+        })
       },
       /** Pure seams for the unit tests; the browser half itself only needs `apply`. */
       testing: { KEY_PATTERN, CONTEXT_PATTERN, CONTEXT_DEFAULT, DEFAULT_KEY_REF, SETTINGS_NS, SLOT, BOOT_GLOBAL },

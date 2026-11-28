@@ -20,6 +20,7 @@ interface Harness {
   written: { ref: string; value: string }[];
   removed: string[];
   settingsWrites: { ns: string; ops: any[]; revision: unknown }[];
+  slotNames: string[];
 }
 
 /** The baseline modules the shell's frozen table hands a factory; the card only renders. */
@@ -60,7 +61,16 @@ function harness(options: {
   const settingsWrites: Harness["settingsWrites"] = [];
   const registrations: any[] = [];
   const dictionaries: any[] = [];
-  plugin.apply({
+  const slotNames: Harness["slotNames"] = [];
+  const modelDirectories = {
+    directoryFor: (_sessionId: string) => ({
+      store: {
+        getSnapshot: () => ({ current: { provider: "cursor", model: "m" } }),
+        subscribe: () => () => {},
+      },
+    }),
+  };
+  const ctx: any = {
     effect: (create: () => unknown) => {
       const disposer = create();
       return typeof disposer === "function" ? disposer : () => {};
@@ -95,7 +105,7 @@ function harness(options: {
     },
     slots: {
       inject: (name: string, callback: () => unknown) => {
-        assert.equal(name, "settings.models.provider-card");
+        slotNames.push(name);
         return callback();
       },
       register: (registration: any, component: any) => {
@@ -103,28 +113,51 @@ function harness(options: {
         return () => {};
       },
     },
-  });
-  return { plugin, registrations, dictionaries, written, removed, settingsWrites };
+  };
+  ctx.inject = (_deps: string[], callback: (scope: any) => unknown) =>
+    callback({ ...ctx, modelDirectories });
+  plugin.apply(ctx);
+  return { plugin, registrations, dictionaries, written, removed, settingsWrites, slotNames };
+}
+
+/** The provider-card registration, independent of the composer control beside it. */
+function providerCard(registrations: any[]): any {
+  const found = registrations.find((entry) => entry.registration.name === "settings.models.provider-card");
+  assert.ok(found, "provider card registered");
+  return found;
+}
+
+/** One named slot registration. */
+function slotEntry(registrations: any[], name: string): any {
+  const found = registrations.find((entry) => entry.registration.name === name);
+  assert.ok(found, `${name} registered`);
+  return found;
 }
 
 test("the card registers into the Cursor row's settings namespace", () => {
-  const { plugin, registrations, dictionaries } = harness();
+  const { plugin, registrations, dictionaries, slotNames } = harness();
   assert.deepEqual([...plugin.inject].sort(), ["locale", "remote", "remote.credentials", "remote.settings", "slots"]);
   assert.equal(dictionaries.length, 1);
   assert.equal(dictionaries[0].ns, "cursor-to-dsh");
   for (const key of Object.keys(dictionaries[0].dicts.zh)) {
     assert.ok(dictionaries[0].dicts.en[key], `en copy for ${key}`);
   }
-  assert.equal(registrations.length, 1);
-  assert.equal(registrations[0].registration.name, "settings.models.provider-card");
-  assert.equal(registrations[0].registration.key, "llm-cursor");
-  assert.equal(registrations[0].registration.locale, "cursor-to-dsh");
-  assert.equal(typeof registrations[0].component, "function");
+  assert.equal(registrations.length, 2);
+  assert.deepEqual(slotNames.sort(), ["conversation.input.right", "settings.models.provider-card"]);
+  const card = providerCard(registrations);
+  assert.equal(card.registration.key, "llm-cursor");
+  assert.equal(card.registration.locale, "cursor-to-dsh");
+  assert.equal(typeof card.component, "function");
+  const quick = slotEntry(registrations, "conversation.input.right");
+  assert.equal(quick.registration.id, "cursor-context");
+  assert.equal(quick.registration.order, 40);
+  assert.equal(quick.registration.locale, "cursor-to-dsh");
+  assert.equal(typeof quick.component, "function");
 });
 
 test("saving writes the Host-published reference, not a hard-coded name", async () => {
   const { registrations, written, removed } = harness({ boot: { provider: "cursor", keyRef: "MY_CURSOR_KEY" } });
-  const injected = registrations[0].registration.inject();
+  const injected = providerCard(registrations).registration.inject();
   assert.equal(injected.keyRef, "MY_CURSOR_KEY");
   const answer = await injected.save("  key_abc  ");
   assert.equal(answer.code, undefined);
@@ -135,30 +168,29 @@ test("saving writes the Host-published reference, not a hard-coded name", async 
 
 test("a garbled or foreign published reference falls back to the default", async () => {
   for (const keyRef of ["", "not a ref", "cursor/api@key", 7, null]) {
-    const injected = harness({ boot: { provider: "cursor", keyRef } }).registrations[0].registration.inject();
+    const injected = providerCard(harness({ boot: { provider: "cursor", keyRef } }).registrations).registration.inject();
     assert.equal(injected.keyRef, "CURSOR_API_KEY", `falls back for ${JSON.stringify(keyRef)}`);
   }
 });
 
 test("the reference falls back to CURSOR_API_KEY when the page predates the row", async () => {
   const { registrations, written } = harness();
-  const injected = registrations[0].registration.inject();
+  const injected = providerCard(registrations).registration.inject();
   assert.equal(injected.keyRef, "CURSOR_API_KEY");
   await injected.save("key_abc");
   assert.deepEqual(written, [{ ref: "CURSOR_API_KEY", value: "key_abc" }]);
 });
 
 test("empty, non-ASCII and Host-refused keys answer with their own codes", async () => {
-  const empty = harness().registrations[0].registration.inject();
+  const empty = providerCard(harness().registrations).registration.inject();
   assert.equal((await empty.save("   ")).code, "empty");
   assert.equal((await empty.save("key_abc def")).code, "format");
   assert.equal((await empty.save("密钥")).code, "format");
-  const refused = harness({ set: async () => ({ ok: false, error: { message: "Credential storage is read-only" } }) })
-    .registrations[0].registration.inject();
+  const refused = providerCard(harness({ set: async () => ({ ok: false, error: { message: "Credential storage is read-only" } }) }).registrations).registration.inject();
   const answer = await refused.save("key_abc");
   assert.equal(answer.code, "host");
   assert.equal(answer.message, "Credential storage is read-only");
-  const thrown = harness({ set: async () => { throw new Error("offline"); } }).registrations[0].registration.inject();
+  const thrown = providerCard(harness({ set: async () => { throw new Error("offline"); } }).registrations).registration.inject();
   assert.equal((await thrown.save("key_abc")).message, "offline");
 });
 
@@ -166,7 +198,7 @@ test("the context control reads and writes the plugin's settings namespace", asy
   const { plugin, registrations, settingsWrites } = harness({
     describe: async () => ({ ok: true, value: { namespaces: [{ ns: "llm-cursor", value: { context: "max" } }] } }),
   });
-  const injected = registrations[0].registration.inject();
+  const injected = providerCard(registrations).registration.inject();
   assert.equal(await injected.loadContext(), "max");
 
   const answer = await injected.saveContext("300k");
@@ -180,19 +212,17 @@ test("the context control reads and writes the plugin's settings namespace", asy
 });
 
 test("an absent or unreadable context value falls back to the Host default", async () => {
-  const missing = harness({
+  const missing = providerCard(harness({
     describe: async () => ({ ok: true, value: { namespaces: [{ ns: "llm-cursor", value: {} }] } }),
-  }).registrations[0].registration.inject();
+  }).registrations).registration.inject();
   assert.equal(await missing.loadContext(), "min");
 
-  const unreadable = harness({ describe: async () => ({ ok: false, error: { message: "no settings" } }) })
-    .registrations[0].registration.inject();
+  const unreadable = providerCard(harness({ describe: async () => ({ ok: false, error: { message: "no settings" } }) }).registrations).registration.inject();
   await assert.rejects(() => unreadable.loadContext(), /no settings/);
 });
 
 test("a refused context write keeps its Host message", async () => {
-  const refused = harness({ mutate: async () => ({ ok: false, error: { message: "settings are read-only" } }) })
-    .registrations[0].registration.inject();
+  const refused = providerCard(harness({ mutate: async () => ({ ok: false, error: { message: "settings are read-only" } }) }).registrations).registration.inject();
   const answer = await refused.saveContext("max");
   assert.equal(answer.code, "host");
   assert.equal(answer.message, "settings are read-only");
@@ -202,4 +232,13 @@ test("context values accept named ends and tiers, and reject junk", () => {
   const { plugin } = harness();
   for (const value of ["min", "max", "300k", "1m", "500K", "1.5m"]) assert.ok(plugin.testing.CONTEXT_PATTERN.test(value), value);
   for (const value of ["", "small", "300", "300 kb", "300q"]) assert.ok(!plugin.testing.CONTEXT_PATTERN.test(value), value);
+});
+
+test("the composer quick control gets the session model directory", () => {
+  const { registrations } = harness();
+  const quick = slotEntry(registrations, "conversation.input.right");
+  const injected = quick.registration.inject("sess-1");
+  assert.equal(injected.directory.getSnapshot().current.provider, "cursor");
+  assert.equal(typeof injected.loadContext, "function");
+  assert.equal(typeof injected.saveContext, "function");
 });
