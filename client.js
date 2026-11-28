@@ -434,6 +434,17 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [note, setNote] = useState(undefined)
       const current = typeof value === 'string' && value ? value : CONTEXT_DEFAULT
+      // List slots receive standard props (including `sessionId`) but their registration
+      // `inject` is not session-scoped, so resolve this session's directory here.
+      const directory = (() => {
+        const models = props.modelDirectories
+        if (!models || typeof models.directoryFor !== 'function' || typeof props.sessionId !== 'string' || !props.sessionId) return undefined
+        try {
+          return models.directoryFor(props.sessionId).store
+        } catch {
+          return undefined
+        }
+      })()
 
       useEffect(() => {
         let live = true
@@ -448,16 +459,15 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => {
-        const store = props.directory
-        if (!store || typeof store.getSnapshot !== 'function') return
+        if (!directory || typeof directory.getSnapshot !== 'function') return
         const read = () => {
-          const selection = store.getSnapshot()?.current
+          const selection = directory.getSnapshot()?.current
           setVisible(selection?.provider === 'cursor')
         }
         read()
-        const off = typeof store.subscribe === 'function' ? store.subscribe(read) : undefined
+        const off = typeof directory.subscribe === 'function' ? directory.subscribe(read) : undefined
         return () => { if (typeof off === 'function') off() }
-      }, [props.directory])
+      }, [directory])
 
       useEffect(() => {
         if (note === undefined) return
@@ -601,15 +611,7 @@ window.__ModuleLoader__.load({
             order: 40,
             label: 'Cursor context',
             locale: NS,
-            inject: (sessionId) => {
-              let directory
-              try {
-                directory = models.directoryFor(sessionId).store
-              } catch {
-                directory = undefined
-              }
-              return { directory, loadContext, saveContext }
-            },
+            inject: () => ({ loadContext, saveContext, modelDirectories: models }),
           }, CursorContextControl))
         })
       },

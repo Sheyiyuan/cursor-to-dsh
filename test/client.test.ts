@@ -234,11 +234,11 @@ test("context values accept named ends and tiers, and reject junk", () => {
   for (const value of ["", "small", "300", "300 kb", "300q"]) assert.ok(!plugin.testing.CONTEXT_PATTERN.test(value), value);
 });
 
-test("the composer quick control gets the session model directory", () => {
+test("the composer quick control gets the model directory service", () => {
   const { registrations } = harness();
   const quick = slotEntry(registrations, "conversation.input.right");
-  const injected = quick.registration.inject("sess-1");
-  assert.equal(injected.directory.getSnapshot().current.provider, "cursor");
+  const injected = quick.registration.inject();
+  assert.equal(injected.modelDirectories.directoryFor("sess-1").store.getSnapshot().current.provider, "cursor");
   assert.equal(typeof injected.loadContext, "function");
   assert.equal(typeof injected.saveContext, "function");
 });
