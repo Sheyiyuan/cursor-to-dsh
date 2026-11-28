@@ -119,7 +119,15 @@
 - 文件附件、已卸载（offloaded）或读不出的图片不转给 Cursor，只留占位说明；重放历史时只带最后一条用户消息的图片。
 - 工具交接期间不报用量，上下文用量在 run 结束时更新。
 - 标题、压缩这类辅助调用只产出文本，插件不会给它们挂 DSH 工具，免得工具 schema 拖慢首次出字，也避免摘要模型转头去调工具。
-- 手动 `/compact` 要重放被压缩的历史，历史很长时仍可能超过界面的命令超时；超时后 Cursor 的 run 会被取消并显示 `Cursor run cancelled`，可以重试，或等自动压缩。
+- 手动 `/compact` 要重放被压缩的历史，历史很长时仍可能超过界面的命令超时；超时后 Cursor 的 run 会被取消并显示 `Cursor run cancelled`，可以重试，或等自动压缩。历史特别长时，可以把压缩换到更快的 Cursor 模型：
+
+  ```yaml
+  - id: compaction-basic
+    name: '@deepseek-ai/dsh-compaction-basic'
+    config:
+      summarizationProvider: cursor
+      summarizationModel: claude-haiku-5-5
+  ```
 - 不支持 `stop`（报 `UNSUPPORTED_OPTION`）；`temperature`、`maxTokens` 被忽略。
 
 ## 开发
