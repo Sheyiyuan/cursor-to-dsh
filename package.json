@@ -1,8 +1,8 @@
 {
-  "name": "cursor-to-dsh",
-  "version": "0.2.0",
-  "description": "DeepSeek Harness plugin: Cursor models as the `cursor` LLM provider, with one Cursor agent per DSH session",
-  "author": "lukeinx",
+  "name": "@sheyiyuan/cursor-to-dsh",
+  "version": "0.3.0",
+  "description": "Maintained fork of lukeinx/cursor-to-dsh: Cursor models as the `cursor` LLM provider in DeepSeek Harness, with per-model context tiers.",
+  "author": "社亦园",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Sheyiyuan/cursor-to-dsh.git"
