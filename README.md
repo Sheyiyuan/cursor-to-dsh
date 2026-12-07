@@ -1,13 +1,13 @@
-# cursor-to-dsh
+# cursor4dsh
 
-[![npm](https://img.shields.io/npm/v/%40sheyiyuan%2fcursor-to-dsh)](https://www.npmjs.com/package/@sheyiyuan/cursor-to-dsh)
-[![license](https://img.shields.io/npm/l/%40sheyiyuan%2fcursor-to-dsh)](LICENSE)
+[![npm](https://img.shields.io/npm/v/cursor4dsh)](https://www.npmjs.com/package/cursor4dsh)
+[![license](https://img.shields.io/npm/l/cursor4dsh)](LICENSE)
 
 > Use Cursor models as the `cursor` LLM provider in DeepSeek Harness (DSH) and DeepSeek Desktop, through the official `@cursor/sdk` and your own Cursor API key. DSH keeps the agent loop, tools and permissions; Cursor is only the model. The docs are in Chinese.
 
 把 Cursor 注册为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH，含 DeepSeek Desktop）的模型提供方 `cursor`。DSH 负责 agent 循环、工具和权限，Cursor 只当模型。
 
-本仓库是 [lukeinx/cursor-to-dsh](https://github.com/lukeinx/cursor-to-dsh) `0.2.0` 的维护分支，在上游之上继续修上下文档位和长会话压缩。发布包是 [`@sheyiyuan/cursor-to-dsh`](https://www.npmjs.com/package/@sheyiyuan/cursor-to-dsh)。npm 上的 `cursor-to-dsh` 仍是上游的包，不要和这个包同时启用：两者都插入 `llm-cursor` 这一行。
+本仓库是 [lukeinx/cursor-to-dsh](https://github.com/lukeinx/cursor-to-dsh) `0.2.0` 的维护分支，在上游之上继续修上下文档位和长会话压缩。发布包是 [`cursor4dsh`](https://www.npmjs.com/package/cursor4dsh)。npm 上的 `cursor-to-dsh` 仍是上游的包，不要和这个包同时启用：两者都插入 `llm-cursor` 这一行。
 
 ![一次带工具调用的对话：DSH 把工具交给 Cursor，Cursor 调工具时交回 DSH 执行，结果回填到同一个 Cursor run](docs/images/flow.png)
 
@@ -26,11 +26,11 @@
 
 如果已经装了上游的 `cursor-to-dsh`，先在插件页卸掉再装这个包。
 
-**DeepSeek Desktop / Web**：侧栏**插件** → **添加插件**，填包名 `@sheyiyuan/cursor-to-dsh`，安装完成后点**立即启用**。装完「设置 → 模型」里多出 Cursor 一行。
+**DeepSeek Desktop / Web**：侧栏**插件** → **添加插件**，填包名 `cursor4dsh`，安装完成后点**立即启用**。装完「设置 → 模型」里多出 Cursor 一行。
 
-**CLI 或其他 profile**：`dsh plugin --profile <名称> add @sheyiyuan/cursor-to-dsh`。
+**CLI 或其他 profile**：`dsh plugin --profile <名称> add cursor4dsh`。
 
-升级同样在**插件**页进行：卸载后重新添加 `@sheyiyuan/cursor-to-dsh`（CLI profile 用 `dsh plugin add @sheyiyuan/cursor-to-dsh@latest`）。
+升级同样在**插件**页进行：卸载后重新添加 `cursor4dsh`（CLI profile 用 `dsh plugin add cursor4dsh@latest`）。
 
 ### 填 API Key
 
@@ -64,7 +64,7 @@
 把下面这段发给 Claude Code、Cursor、pi 等：
 
 ```text
-按 https://github.com/Sheyiyuan/cursor-to-dsh 的 README 给我的 DeepSeek Harness Desktop 安装 @sheyiyuan/cursor-to-dsh。如果已经装了上游的 cursor-to-dsh，先卸掉再装。
+按 https://github.com/Sheyiyuan/cursor-to-dsh 的 README 给我的 DeepSeek Harness Desktop 安装 cursor4dsh。如果已经装了上游的 cursor-to-dsh，先卸掉再装。
 装好后告诉我怎么在「设置 → 模型」里填 Cursor API Key，key 由我自己填。
 ```
 
@@ -81,8 +81,8 @@
 
    ```json
    {
-     "dependencies": { "@sheyiyuan/cursor-to-dsh": "^0.3.0" },
-     "dsh": { "profile": { "bundles": ["…已有条目…", "@sheyiyuan/cursor-to-dsh"] } }
+     "dependencies": { "cursor4dsh": "^0.3.0" },
+     "dsh": { "profile": { "bundles": ["…已有条目…", "cursor4dsh"] } }
    }
    ```
 
@@ -104,7 +104,7 @@
 
 ```yaml
 - id: llm-cursor
-  name: "@sheyiyuan/cursor-to-dsh"
+  name: cursor4dsh
   config:
     apiKeyEnv: CURSOR_API_KEY
     context: min
@@ -148,7 +148,7 @@ CURSOR_API_KEY=... node --experimental-strip-types scripts/live.ts [模型 id]  
 
 `client.js` 是浏览器半侧，手写、不参与 `tsc`：它由 Web 壳的模块加载器直接执行，只 `require` 壳自带的 `react` 基座。改完在 Desktop 里刷新页面（HMR 传输会先自动重载模块），改 `src/` 则要重新 build。
 
-本地源码接入 Desktop：**添加插件**里直接填仓库的绝对路径；或手动改 profile 时把依赖写成 `"@sheyiyuan/cursor-to-dsh": "link:<仓库绝对路径>"`。
+本地源码接入 Desktop：**添加插件**里直接填仓库的绝对路径；或手动改 profile 时把依赖写成 `"cursor4dsh": "link:<仓库绝对路径>"`。
 
 不动 profile、在真实 DSH 里试跑一次（overlay 里的路径必须是绝对路径）：
 

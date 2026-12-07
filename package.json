@@ -1,7 +1,7 @@
 {
-  "name": "@sheyiyuan/cursor-to-dsh",
+  "name": "cursor4dsh",
   "version": "0.3.0",
-  "description": "Maintained fork of lukeinx/cursor-to-dsh: Cursor models as the `cursor` LLM provider in DeepSeek Harness, with per-model context tiers.",
+  "description": "cursor4dsh: maintained fork of lukeinx/cursor-to-dsh. Cursor models as the `cursor` LLM provider in DeepSeek Harness, with per-model context tiers.",
   "author": "社亦园",
   "repository": {
     "type": "git",

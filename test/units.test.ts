@@ -162,7 +162,7 @@ test("prewarm: one throwaway agent per process, run cancelled, agent closed, fai
   resetPrewarm();
   const log: string[] = [];
   const create = async (opts: any) => {
-    log.push(`create ${opts.model.id} ${opts.local.cwd.endsWith("cursor-to-dsh-warmup")}`);
+    log.push(`create ${opts.model.id} ${opts.local.cwd.endsWith("cursor4dsh-warmup")}`);
     return {
       send: async (text: string) => {
         log.push(`send ${text}`);

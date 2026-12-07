@@ -36,6 +36,7 @@ Live check (real Cursor, no DSH): `CURSOR_API_KEY=... node --experimental-strip-
 - Use DSH's official seam (`ctx.llm.registerAdapter`); never wrap or patch DSH internals.
 - Cursor's built-in tools stay off. DSH tools are Cursor custom (MCP) tools whose `execute` waits for DSH's result.
 - DSH host packages (`@deepseek-ai/cordis`, `dsh-llm`, `dsh-credentials`, `dsh-launch-environment`, `schemastery`) are `peerDependencies` + `devDependencies`, never `dependencies`: DSH supplies the shared instances.
+- The published package and plugin name are `cursor4dsh`. Upstream remains `cursor-to-dsh`; do not install both, they share the `llm-cursor` row.
 - Keep the route id `cursor`, model ids, the `llm-cursor` row id and `DSH_CURSOR_*` variables stable; user patches depend on them.
 - The two halves meet at three stable names: the `llm-cursor` settings namespace (also the `settings.models.provider-card` key), the `__DSH_CURSOR_TO_DSH__` page global carrying `{ provider, keyRef }`, and the `CURSOR_API_KEY` fallback. Renaming any of them needs a migration note.
 - Secrets go through the credentials service (`ctx.credentials`, or `credentials/set` from `client.js`); never into the profile patch, the page global, or a log line.

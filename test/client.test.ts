@@ -50,7 +50,7 @@ function harness(options: {
   mutate?: (ns: string, ops: any[], revision: unknown) => Promise<unknown>;
 } = {}): Harness {
   const { definition, page } = load();
-  assert.equal(definition.id, "cursor-to-dsh");
+  assert.equal(definition.id, "cursor4dsh");
   if (options.boot !== undefined) page.__DSH_CURSOR_TO_DSH__ = options.boot;
   const plugin = definition.factory((specifier: string) => {
     assert.equal(specifier, "react");
@@ -131,7 +131,7 @@ test("the card registers into the Cursor row's settings namespace", () => {
   const { plugin, registrations, dictionaries, slotNames } = harness();
   assert.deepEqual([...plugin.inject].sort(), ["locale", "remote", "remote.credentials", "remote.settings", "slots"]);
   assert.equal(dictionaries.length, 1);
-  assert.equal(dictionaries[0].ns, "cursor-to-dsh");
+  assert.equal(dictionaries[0].ns, "cursor4dsh");
   for (const key of Object.keys(dictionaries[0].dicts.zh)) {
     assert.ok(dictionaries[0].dicts.en[key], `en copy for ${key}`);
   }
@@ -139,7 +139,7 @@ test("the card registers into the Cursor row's settings namespace", () => {
   assert.deepEqual(slotNames, ["settings.models.provider-card"]);
   const card = providerCard(registrations);
   assert.equal(card.registration.key, "llm-cursor");
-  assert.equal(card.registration.locale, "cursor-to-dsh");
+  assert.equal(card.registration.locale, "cursor4dsh");
   assert.equal(typeof card.component, "function");
 });
 

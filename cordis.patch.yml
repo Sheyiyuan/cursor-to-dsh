@@ -2,7 +2,7 @@
 # to change its config; a patch replaces the whole `config`.
 - insert:
     - id: llm-cursor
-      name: "@sheyiyuan/cursor-to-dsh"
+      name: cursor4dsh
       config:
         apiKeyEnv: CURSOR_API_KEY
         context: min

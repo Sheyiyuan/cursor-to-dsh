@@ -1,5 +1,5 @@
 /**
- * cursor-to-dsh — browser half.
+ * cursor4dsh — browser half.
  *
  * Puts the API-key card in the Cursor row of Settings → Models. It registers into the
  * `settings.models.provider-card` seat, keyed by the row's settings namespace, and saves the
@@ -13,14 +13,14 @@
  * relative `require` of a sibling artifact is not supported by the loader.
  */
 window.__ModuleLoader__.load({
-  id: 'cursor-to-dsh',
+  id: 'cursor4dsh',
   factory(require) {
     const React = require('react')
     const h = React.createElement
     const { useCallback, useEffect, useState } = React
 
     /** Locale dictionary namespace owned by this package. */
-    const NS = 'cursor-to-dsh'
+    const NS = 'cursor4dsh'
     /** Models page seat: one provider card's adapter extension area. */
     const SLOT = 'settings.models.provider-card'
     /** Seat key: the settings namespace, which is this bundle's Loader row id. */
@@ -686,13 +686,13 @@ window.__ModuleLoader__.load({
       })
       observer.observe(document.body, { childList: true, subtree: true })
       void ensure().then(schedule)
-      ctx.effect(() => () => observer.disconnect(), 'cursor-to-dsh: model menu context')
+      ctx.effect(() => () => observer.disconnect(), 'cursor4dsh: model menu context')
     }
 
     return {
       inject: ['slots', 'locale', 'remote', 'remote.credentials', 'remote.settings'],
       apply(ctx) {
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'cursor-to-dsh: copy')
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'cursor4dsh: copy')
 
         /** The credential reference the Host half resolves; the page global wins over the default. */
         const keyRef = () => {

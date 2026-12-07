@@ -47,7 +47,7 @@ export function prewarmCursor(opts: { apiKey: string; modelId: string }, create 
     let agent: any;
     let local: any;
     try {
-      const cwd = join(tmpdir(), "cursor-to-dsh-warmup");
+      const cwd = join(tmpdir(), "cursor4dsh-warmup");
       mkdirSync(cwd, { recursive: true });
       local = { cwd, settingSources: [] };
       agent = await create({ model: { id: opts.modelId }, apiKey: opts.apiKey, tools: ["mcp"], local });

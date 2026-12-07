@@ -44,7 +44,7 @@ const CANCEL_WAIT_MS = 15_000;
 const ANON_PREFIX = "anon:";
 
 export function debug(line: string): void {
-  if (process.env.DSH_CURSOR_DEBUG) process.stderr.write(`[cursor-to-dsh] ${line}\n`);
+  if (process.env.DSH_CURSOR_DEBUG) process.stderr.write(`[cursor4dsh] ${line}\n`);
 }
 
 interface PendingCall {

@@ -19,7 +19,7 @@ import { PROVIDER_ID, setContextPreference } from "./models.ts";
 import { createCursorAgent, listCursorModels, prewarmCursor } from "./sdk.ts";
 import { closeAllCursorSessions, debug } from "./session.ts";
 
-export const name = "cursor-to-dsh";
+export const name = "cursor4dsh";
 export const inject = ["llm"];
 
 /** Page global the browser card reads for the credential reference and the tier map (`client.js`). */
