@@ -7,7 +7,7 @@
  */
 import { LlmAdapter, LlmError } from "@deepseek-ai/dsh-llm";
 
-import { FALLBACK_MODELS, PROVIDER_ID, contextWindow, modelNames, reasoningInfo, type CatalogModel } from "./models.ts";
+import { FALLBACK_MODELS, PROVIDER_ID, contextTierValues, contextWindow, modelNames, reasoningInfo, type CatalogModel } from "./models.ts";
 import type { Image } from "./prompt.ts";
 import { ChunkQueue, Reply } from "./reply.ts";
 import { debug, runTurn, sessionKeyFor } from "./session.ts";
@@ -27,6 +27,8 @@ export interface AdapterDeps {
   readImage?: (ref: any, signal?: AbortSignal) => Promise<Image | undefined>;
   /** Called once a live catalog proves the key works; pays the SDK's per-process setup early. */
   prewarm?: (opts: { apiKey: string; modelId: string }) => void;
+  /** Called once a keyed catalog is cached, so the menu can list each model's context sizes. */
+  onCatalog?: (models: CatalogModel[]) => void;
 }
 
 export class CursorAdapter extends LlmAdapter {
@@ -47,6 +49,16 @@ export class CursorAdapter extends LlmAdapter {
   /** Drop the cached catalog so the next listing re-reads Cursor with the current key. */
   invalidateCatalog(): void {
     this.catalog = undefined;
+  }
+
+  /** Context sizes the live catalog offers, keyed by model id. Empty until a keyed listing succeeds. */
+  async contextCatalog(): Promise<Record<string, string[]>> {
+    const out: Record<string, string[]> = {};
+    for (const model of await this.models()) {
+      const values = contextTierValues(model);
+      if (values.length) out[model.id] = values;
+    }
+    return out;
   }
 
   override async listModels(provider: string): Promise<any[]> {
@@ -148,6 +160,7 @@ export class CursorAdapter extends LlmAdapter {
       this.deps.prewarm?.({ apiKey, modelId });
     }
     this.catalog = { models: live ? models : FALLBACK_MODELS, live, at: Date.now() };
+    if (live) this.deps.onCatalog?.(models);
     return this.catalog.models;
   }
 }

@@ -7,6 +7,8 @@
 
 把 Cursor 注册为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH，含 DeepSeek Desktop）的模型提供方 `cursor`。DSH 负责 agent 循环、工具和权限，Cursor 只当模型。
 
+本仓库是 [lukeinx/cursor-to-dsh](https://github.com/lukeinx/cursor-to-dsh) `0.2.0` 的维护分支，在上游之上继续修上下文档位和长会话压缩。npm 上的 `cursor-to-dsh` 仍是上游发布包；要用这里的改动，请从本仓库安装。
+
 ![一次带工具调用的对话：DSH 把工具交给 Cursor，Cursor 调工具时交回 DSH 执行，结果回填到同一个 Cursor run](docs/images/flow.png)
 
 ## 特点
@@ -60,7 +62,7 @@
 把下面这段发给 Claude Code、Cursor、pi 等：
 
 ```text
-按 https://github.com/lukeinx/cursor-to-dsh 的 README 给我的 DeepSeek Harness Desktop 安装 cursor-to-dsh。
+按 https://github.com/Sheyiyuan/cursor-to-dsh 的 README 给我的 DeepSeek Harness Desktop 安装 cursor-to-dsh。
 装好后告诉我怎么在「设置 → 模型」里填 Cursor API Key，key 由我自己填。
 ```
 
@@ -94,7 +96,7 @@
 
 默认不用配：密钥和上下文档位都在「设置 → 模型」的 Cursor 行里改，其余都能用默认值。**上下文档位**选「最小档 / 最大档」，或填一个 Cursor 目录里给出的档位（如 `300k`）；它按模型生效，例如 `grok-4.7` 的最小 / 最大档是 `256k` / `500k`。被 Cursor 拒绝的档位会自动降一档，之后 DSH 也按降档后的窗口计算压缩阈值。
 
-当前会话选的是 `cursor` 模型时，输入框工具栏、模型按钮左侧还会出现一个「上下文」快捷下拉；它和设置页写同一个 `context`，改完立即生效，切换模型后自动隐藏。
+当前会话选的是 `cursor` 模型时，模型菜单里「推理等级」下面会多一行「上下文」，尺寸和上面两行一样。点开后列出这个模型在 Cursor 目录里的档位：最小档对应文档里的 Context window（标准），最大档对应 Max context（最大），中间档一并列出。例如 `grok-4.7` 是 `256k` / `500k`。选中的值写进同一个 `context`，立即生效。
 
 `apiKeyEnv`、`cwd` 仍是 patch 级配置。设置页写的是插件配置（`context`），和手改 patch 等价；`DSH_CURSOR_CONTEXT` 环境变量优先级更高，设了它时页面上的档位不生效。需要时在 profile 的 `cordis.patch.yml` 覆盖插件这一行（patch 会替换整个 `config`，要写全）：
 

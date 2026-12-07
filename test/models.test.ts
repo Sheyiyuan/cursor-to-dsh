@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  contextTierValues,
   contextWindow,
   effortFor,
   isRejectedParams,
@@ -48,6 +49,11 @@ test("effort-only models map off to none and missing levels to the nearest lower
   assert.equal(effortFor(["medium", "high"], "minimal"), "medium");
   assert.equal(effortFor([], "high"), undefined);
   assert.equal(modelParams({ cursorParameters: [] }, "high"), undefined);
+});
+
+test("context tiers follow the catalog, smallest first", () => {
+  assert.deepEqual(contextTierValues({ parameters: [{ id: "context", values: v("1m", "256k", "nope") }] }), ["256k", "1m"]);
+  assert.deepEqual(contextTierValues({}), []);
 });
 
 test("context preference: config default, env override, step-down", () => {
@@ -104,4 +110,18 @@ test("a refused context tier is the capacity DSH budgets against", () => {
   }
   assert.equal(workingContext.has("claude"), false, "a new preference retries the offered tiers");
   assert.equal(contextWindow(model, "claude"), 200_000);
+});
+
+test("a volatile context config is read live through get()", () => {
+  const def = { id: "context", values: v("200k", "300k", "1m") };
+  let current = "max";
+  setContextPreference({ get: () => current });
+  try {
+    assert.equal(preferredContext(def)?.value, "1m");
+    current = "300k";
+    assert.equal(preferredContext(def)?.value, "300k", "no re-apply needed");
+  } finally {
+    setContextPreference(undefined);
+  }
+  assert.equal(preferredContext(def)?.value, "200k");
 });

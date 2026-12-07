@@ -5,11 +5,11 @@
   "author": "lukeinx",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lukeinx/cursor-to-dsh.git"
+    "url": "git+https://github.com/Sheyiyuan/cursor-to-dsh.git"
   },
-  "homepage": "https://github.com/lukeinx/cursor-to-dsh#readme",
+  "homepage": "https://github.com/Sheyiyuan/cursor-to-dsh#readme",
   "bugs": {
-    "url": "https://github.com/lukeinx/cursor-to-dsh/issues"
+    "url": "https://github.com/Sheyiyuan/cursor-to-dsh/issues"
   },
   "type": "module",
   "license": "MIT",

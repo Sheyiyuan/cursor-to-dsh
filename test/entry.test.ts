@@ -56,7 +56,7 @@ test("the page global names the reference the adapter actually resolves", () => 
   const table: any[] = [];
   listeners["webserver/index-inject"]![0]!(table, {});
   assert.deepEqual(table, [
-    { kind: "global", name: BOOT_GLOBAL, value: { provider: "cursor", keyRef: "MY_CURSOR_KEY" } },
+    { kind: "global", name: BOOT_GLOBAL, value: { provider: "cursor", keyRef: "MY_CURSOR_KEY", contextCatalog: {} } },
   ]);
 });
 
@@ -84,5 +84,15 @@ test("the context tier is a live setting, cwd stays deployment configuration", (
   const schema: any = Config;
   assert.equal(schema.dict.apiKeyEnv.meta.volatile, true);
   assert.equal(schema.dict.context.meta.volatile, true);
+  assert.equal(schema.dict.contextCatalog.meta.volatile, true);
+  assert.equal(schema.dict.contextCatalog.meta.hidden, true);
   assert.notEqual(schema.dict.cwd.meta.volatile, true);
+});
+
+test("a volatile context object does not fail entry activation", () => {
+  const { ctx } = fakeContext();
+  assert.doesNotThrow(() => apply(ctx, {
+    apiKeyEnv: "CURSOR_API_KEY",
+    context: { get: () => "max" },
+  } as any));
 });

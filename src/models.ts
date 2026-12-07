@@ -66,11 +66,28 @@ function tiers(def: ParamDef | undefined): { value: string; tokens: number }[] {
     .sort((a, b) => a.tokens - b.tokens);
 }
 
-/** Plugin `context` config; `DSH_CURSOR_CONTEXT` overrides it. */
-let contextPreference = "min";
+/**
+ * Context sizes Cursor's registry offers for one model, smallest first.
+ * The docs call the smallest the context window and the largest max context.
+ */
+export function contextTierValues(model: any): string[] {
+  return tiers(find(defsOf(model), "context")).map((tier) => tier.value);
+}
 
-export function setContextPreference(value: string | undefined): void {
-  contextPreference = value?.trim() || "min";
+/** A volatile Cordis config value exposes `get()`; an ordinary config field is a string. */
+type ContextPreference = string | { get?: () => unknown };
+
+/** Plugin `context` config; `DSH_CURSOR_CONTEXT` overrides it. */
+let contextPreference: ContextPreference = "min";
+
+/** Read the live preference; a volatile value can change without re-applying the plugin. */
+function readContextPreference(): string {
+  const value = typeof contextPreference === "string" ? contextPreference : contextPreference?.get?.();
+  return typeof value === "string" && value.trim() ? value.trim() : "min";
+}
+
+export function setContextPreference(value: ContextPreference | undefined): void {
+  contextPreference = value ?? "min";
   // A new preference is a new attempt at the offered tiers: forget a step-down
   // that belonged to the previous value, or the user could never move back up.
   workingContext.clear();
@@ -79,7 +96,7 @@ export function setContextPreference(value: string | undefined): void {
 /** `min` (default), `max`, or an offered value such as `300k`. Unknown values mean `min`. */
 export function preferredContext(
   def: ParamDef | undefined,
-  pref = process.env.DSH_CURSOR_CONTEXT ?? contextPreference,
+  pref = process.env.DSH_CURSOR_CONTEXT ?? readContextPreference(),
 ): { value: string; tokens: number } | undefined {
   const all = tiers(def);
   if (!all.length) return undefined;

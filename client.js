@@ -42,8 +42,6 @@ window.__ModuleLoader__.load({
     const CONTEXT_PATTERN = /^(min|max|\d+(?:\.\d+)?[km])$/i
     /** The Host default when the settings namespace has no stored `context`. */
     const CONTEXT_DEFAULT = 'min'
-    /** Common offered tiers; `min`/`max` cover every model, these shorten the common pick. */
-    const CONTEXT_TIERS = ['min', 'max', '200k', '256k', '272k', '300k', '500k', '1m']
 
     const zh = {
       apiKey: 'API Key',
@@ -72,8 +70,8 @@ window.__ModuleLoader__.load({
       contextFormat: '档位需为 min、max，或 300k / 1m 这样的值。',
       contextSaved: '上下文档位已保存。',
       contextError: '保存上下文档位失败。',
-      contextQuickTitle: 'Cursor 上下文档位',
-      contextQuickPrompt: '输入上下文档位，如 300k',
+      contextWindow: '标准',
+      contextMaxWindow: '最大',
     }
 
     const en = {
@@ -103,8 +101,8 @@ window.__ModuleLoader__.load({
       contextFormat: 'Use min, max, or a tier such as 300k / 1m.',
       contextSaved: 'Context tier saved.',
       contextError: 'Saving the context tier failed.',
-      contextQuickTitle: 'Cursor context tier',
-      contextQuickPrompt: 'Enter a context tier, such as 300k',
+      contextWindow: 'Standard',
+      contextMaxWindow: 'Max',
     }
 
     /** One card block; styles are component-local so unmounting removes them. */
@@ -162,18 +160,6 @@ window.__ModuleLoader__.load({
 .ctd-ctx-select:focus, .ctd-ctx-input:focus { outline: none; border-color: var(--dsw-alias-brand-primary); }
 .ctd-ctx-select:disabled, .ctd-ctx-input:disabled { opacity: 0.6; }
 .ctd-ctx-saved { color: var(--dsw-alias-state-success-primary); }
-.ctd-quick { display: inline-flex; align-items: center; gap: 4px; height: 28px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
-.ctd-quick-label { flex: none; }
-.ctd-quick-select {
-  box-sizing: border-box; height: 26px; max-width: 104px; padding: 0 4px;
-  border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px;
-  background: transparent; color: var(--dsw-alias-label-primary);
-  font: inherit; font-size: 12px; cursor: pointer;
-}
-.ctd-quick-select:focus { outline: none; border-color: var(--dsw-alias-brand-primary); }
-.ctd-quick-select:disabled { opacity: 0.6; cursor: default; }
-.ctd-quick-note { flex: none; font-size: 12px; color: var(--dsw-alias-state-error-primary); }
-.ctd-quick-ok { color: var(--dsw-alias-state-success-primary); }
 `
 
     /** Eye / eye-off glyph for the reveal toggle. */
@@ -423,120 +409,284 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Compact composer control: the Cursor context tier next to the model seat.
-     * Only rendered while the session's durable selection names the cursor provider.
-     * @param props - the slot's injected settings callbacks plus the session model directory.
+     * Offered sizes only: `min` / `max` are preferences, not Cursor registry values.
+     * @param tiers - one model's catalog tiers, smallest first.
+     * @returns the sizes the menu can show.
      */
-    function CursorContextControl(props) {
-      const t = typeof props.t === 'function' ? props.t : (key) => key
-      const [value, setValue] = useState(undefined)
-      const [visible, setVisible] = useState(false)
-      const [busy, setBusy] = useState(false)
-      const [note, setNote] = useState(undefined)
-      const current = typeof value === 'string' && value ? value : CONTEXT_DEFAULT
-      // List slots receive standard props (including `sessionId`) but their registration
-      // `inject` is not session-scoped, so resolve this session's directory here.
-      const directory = (() => {
-        const models = props.modelDirectories
-        if (!models || typeof models.directoryFor !== 'function' || typeof props.sessionId !== 'string' || !props.sessionId) return undefined
-        try {
-          return models.directoryFor(props.sessionId).store
-        } catch {
-          return undefined
-        }
-      })()
+    function offeredTiers(tiers) {
+      if (!Array.isArray(tiers)) return []
+      const seen = new Set()
+      const out = []
+      for (const tier of tiers) {
+        if (typeof tier !== 'string' || !CONTEXT_PATTERN.test(tier)) continue
+        const value = tier.trim().toLowerCase()
+        if (value === 'min' || value === 'max' || seen.has(value)) continue
+        seen.add(value)
+        out.push(value)
+      }
+      return out
+    }
 
-      useEffect(() => {
-        let live = true
-        Promise.resolve()
-          .then(() => props.loadContext())
-          .then((raw) => {
-            if (!live) return
-            setValue(typeof raw === 'string' && raw.trim() ? raw.trim().toLowerCase() : CONTEXT_DEFAULT)
+    /**
+     * The size this preference actually selects on one model.
+     * Unknown values use the smallest tier, matching the host.
+     * @param tiers - offered sizes, smallest first.
+     * @param preference - `min`, `max`, or an offered size.
+     * @returns the effective size, or undefined when the model lists none.
+     */
+    function effectiveTier(tiers, preference) {
+      const offered = offeredTiers(tiers)
+      if (!offered.length) return undefined
+      const want = typeof preference === 'string' && preference.trim() ? preference.trim().toLowerCase() : CONTEXT_DEFAULT
+      if (want === 'max') return offered[offered.length - 1]
+      return offered.find((tier) => tier === want) || offered[0]
+    }
+
+    /**
+     * Doc role of one size: the smallest is the context window, the largest is max context.
+     * A lone size is the context window. Middle sizes have no extra label.
+     * @param tier - one offered size.
+     * @param tiers - the model's offered sizes.
+     * @returns `window`, `max`, or `''`.
+     */
+    function tierKind(tier, tiers) {
+      const offered = offeredTiers(tiers)
+      if (!offered.length || offered.length === 1 || tier === offered[0]) return offered.length ? 'window' : ''
+      if (tier === offered[offered.length - 1]) return 'max'
+      return ''
+    }
+
+    /** Keep only `{ modelId: string[] }` entries, from a parsed object or the boot payload. */
+    function cleanCatalog(value) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+      const out = {}
+      for (const [id, tiers] of Object.entries(value)) {
+        if (!Array.isArray(tiers)) continue
+        const kept = tiers.filter((tier) => typeof tier === 'string' && tier.trim())
+        if (id && kept.length) out[id] = kept
+      }
+      return out
+    }
+
+    /** Parse the host's published `{ modelId: ["256k", "500k"] }` map. */
+    function parseCatalog(raw) {
+      if (raw && typeof raw === 'object') return cleanCatalog(raw)
+      const text = typeof raw === 'string' ? raw : ''
+      if (!text.trim()) return {}
+      try {
+        return cleanCatalog(JSON.parse(text))
+      } catch {
+        return {}
+      }
+    }
+
+    /**
+     * Draw a context row into the open model menu, using that menu's own cell classes
+     * so the row matches the model and effort rows. The menu has no extension slot.
+     * @param ctx - the client plugin context (locale and settings).
+     * @param api - settings readers and the saver closed over by `apply`.
+     */
+    function installModelMenu(ctx, api) {
+      if (typeof document === 'undefined' || !document.body) return
+      const t = ctx.locale.bind(NS)
+      const state = { preference: CONTEXT_DEFAULT, catalog: {}, loaded: false, picking: null, inflight: null }
+
+      const ensure = () => {
+        if (state.inflight) return state.inflight
+        state.inflight = Promise.resolve()
+          .then(() => api.loadMenu())
+          .then((value) => {
+            state.preference = value.preference
+            state.catalog = value.catalog
+            state.loaded = true
           })
-          .catch(() => { if (live) setValue(CONTEXT_DEFAULT) })
-        return () => { live = false }
-      }, [])
+          .catch(() => { state.loaded = true })
+          .finally(() => { state.inflight = null })
+        return state.inflight
+      }
 
-      useEffect(() => {
-        if (!directory || typeof directory.getSnapshot !== 'function') return
-        const read = () => {
-          const selection = directory.getSnapshot()?.current
-          setVisible(selection?.provider === 'cursor')
+      const swallow = (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+
+      const nativeItems = (menu) => [...menu.children].filter((node) =>
+        node.nodeType === 1 && node.getAttribute('role') === 'menuitem' && !node.hasAttribute('data-ctd-context'))
+
+      const paint = (button, sample, label, value, chevron) => {
+        const signature = `${sample.className}\n${label}\n${value}\n${chevron ? 1 : 0}`
+        if (button.dataset.ctdPaint === signature) return
+        button.className = sample.className
+        button.replaceChildren()
+        const labelNode = document.createElement('span')
+        const valueNode = document.createElement('span')
+        if (sample.children[0]) labelNode.className = sample.children[0].className
+        if (sample.children[1]) valueNode.className = sample.children[1].className
+        labelNode.textContent = label
+        valueNode.textContent = value
+        button.append(labelNode, valueNode)
+        if (chevron && sample.children[2]) button.append(sample.children[2].cloneNode(true))
+        button.dataset.ctdPaint = signature
+      }
+
+      const closeMenu = () => {
+        state.picking = null
+        document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      }
+
+      const renderOptions = (menu, modelId) => {
+        const sample = nativeItems(menu)[0]
+        const tiers = offeredTiers(state.catalog[modelId])
+        if (!sample || !tiers.length) return
+        const current = effectiveTier(tiers, state.preference)
+        for (const tier of tiers) {
+          const option = document.createElement('button')
+          option.type = 'button'
+          option.dataset.ctdContext = 'option'
+          option.setAttribute('role', 'menuitemradio')
+          option.setAttribute('aria-checked', tier === current ? 'true' : 'false')
+          const kind = tierKind(tier, tiers)
+          const caption = kind === 'max' ? t('contextMaxWindow') : kind === 'window' ? t('contextWindow') : ''
+          const shown = tier === current ? (caption ? `${caption} \u2713` : '\u2713') : caption
+          paint(option, sample, tier, shown, false)
+          option.addEventListener('mousedown', swallow)
+          option.addEventListener('click', (event) => {
+            swallow(event)
+            if (tier === current) {
+              closeMenu()
+              return
+            }
+            option.disabled = true
+            void api.saveContext(tier).then((answer) => {
+              if (answer && answer.code !== undefined) {
+                option.disabled = false
+                const valueNode = option.children[1]
+                if (valueNode) valueNode.textContent = '!'
+                return
+              }
+              state.preference = tier
+              closeMenu()
+            })
+          })
+          menu.append(option)
         }
-        read()
-        const off = typeof directory.subscribe === 'function' ? directory.subscribe(read) : undefined
-        return () => { if (typeof off === 'function') off() }
-      }, [directory])
+      }
 
-      useEffect(() => {
-        if (note === undefined) return
-        const timer = setTimeout(() => setNote(undefined), 2500)
-        return () => clearTimeout(timer)
-      }, [note])
-
-      const commit = async (next) => {
-        const previous = current
-        setValue(next)
-        setBusy(true)
-        setNote(undefined)
-        try {
-          const answer = await props.saveContext(next)
-          if (answer.code !== undefined) {
-            setValue(previous)
-            setNote({ kind: 'error', text: answer.message || t('contextError') })
-          } else {
-            setNote({ kind: 'ok', text: t('contextSaved') })
+      const sync = () => {
+        if (state.picking && !state.picking.isConnected) state.picking = null
+        const menus = new Set()
+        for (const marker of document.querySelectorAll('[data-provider-id="cursor"]')) {
+          if (marker.closest('[role="menuitemradio"]')) continue
+          const item = marker.closest('[role="menuitem"]')
+          if (!item || item.hasAttribute('data-ctd-context')) continue
+          const menu = item.closest('[role="menu"]')
+          if (menu) menus.add(menu)
+        }
+        for (const node of document.querySelectorAll('[data-ctd-context]')) {
+          const menu = node.closest('[role="menu"]')
+          if (!menu || !menus.has(menu)) node.remove()
+        }
+        for (const menu of menus) {
+          if (!menu.dataset.ctdSeen) {
+            menu.dataset.ctdSeen = '1'
+            void ensure().then(schedule)
           }
-        } catch (thrown) {
-          setValue(previous)
-          setNote({ kind: 'error', text: messageOf(thrown) || t('contextError') })
-        } finally {
-          setBusy(false)
+          const modelId = menu.querySelector('[data-model-id]')?.getAttribute('data-model-id') || ''
+          const tiers = offeredTiers(state.catalog[modelId])
+          const items = nativeItems(menu)
+          if (state.picking === menu) {
+            for (const item of items) if (item.style.display !== 'none') item.style.display = 'none'
+            const row = menu.querySelector('[data-ctd-context="row"]')
+            if (row && row.style.display !== 'none') row.style.display = 'none'
+            if (!menu.querySelector('[data-ctd-context="option"]')) renderOptions(menu, modelId)
+            continue
+          }
+          for (const item of items) if (item.style.display === 'none') item.style.display = ''
+          for (const option of menu.querySelectorAll('[data-ctd-context="option"]')) option.remove()
+          if (!tiers.length || !items.length) {
+            menu.querySelector('[data-ctd-context="row"]')?.remove()
+            if (!state.loaded) void ensure().then(schedule)
+            else if (modelId) {
+              // The host publishes tiers a few seconds after startup. Re-read until they arrive.
+              const attempt = Number(menu.dataset.ctdPoll || '0')
+              if (attempt < 8) {
+                menu.dataset.ctdPoll = String(attempt + 1)
+                setTimeout(() => {
+                  if (!menu.isConnected) return
+                  state.loaded = false
+                  void ensure().then(schedule)
+                }, 2000)
+              }
+            }
+            continue
+          }
+          let row = menu.querySelector('[data-ctd-context="row"]')
+          if (!row) {
+            row = document.createElement('button')
+            row.type = 'button'
+            row.dataset.ctdContext = 'row'
+            row.setAttribute('role', 'menuitem')
+            row.addEventListener('mousedown', swallow)
+            row.addEventListener('click', (event) => {
+              swallow(event)
+              state.picking = menu
+              sync()
+            })
+            menu.append(row)
+          } else if (row.style.display === 'none') {
+            row.style.display = ''
+          }
+          const current = effectiveTier(tiers, state.preference) || ''
+          row.setAttribute('aria-label', `${t('context')} ${current}`)
+          paint(row, items[0], t('context'), current, true)
+          if (row !== menu.lastElementChild) menu.append(row)
         }
       }
 
-      if (!visible) return null
-
-      const tiers = CONTEXT_TIERS.includes(current) ? CONTEXT_TIERS : [...CONTEXT_TIERS, current]
-      const onChange = (event) => {
-        const next = event.target.value
-        if (next !== 'custom') {
-          void commit(next)
-          return
-        }
-        const typed = typeof window !== 'undefined' && typeof window.prompt === 'function'
-          ? window.prompt(t('contextQuickPrompt'), current === 'min' || current === 'max' ? '' : current)
-          : null
-        if (typed === null || typed === undefined) {
-          event.target.value = current
-          return
-        }
-        const normalized = typed.trim().toLowerCase()
-        if (!CONTEXT_PATTERN.test(normalized)) {
-          setNote({ kind: 'error', text: t('contextFormat') })
-          event.target.value = current
-          return
-        }
-        void commit(normalized)
+      // The menu is measured before this row exists and opens upward. Grow it and
+      // move it up so the new row is not clipped and does not cover the trigger.
+      const place = (menu) => {
+        const needed = menu.scrollHeight
+        if (menu.style.height && needed > menu.getBoundingClientRect().height + 1) menu.style.height = `${needed}px`
+        if (!menu.id) return
+        const trigger = document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`)
+        if (!trigger) return
+        const overflow = menu.getBoundingClientRect().bottom - (trigger.getBoundingClientRect().top - 8)
+        if (overflow <= 1) return
+        const top = parseFloat(menu.style.top)
+        if (Number.isFinite(top)) menu.style.top = `${Math.max(8, top - overflow)}px`
       }
 
-      return h('label', { className: 'ctd-quick', title: t('contextQuickTitle') },
-        h('span', { className: 'ctd-quick-label' }, t('context')),
-        h('select', {
-          className: 'ctd-quick-select',
-          value: current,
-          'aria-label': t('contextQuickTitle'),
-          disabled: busy,
-          onChange,
-        },
-          tiers.map((tier) => h('option', { key: tier, value: tier },
-            tier === 'min' ? t('contextMin') : tier === 'max' ? t('contextMax') : tier)),
-          h('option', { value: 'custom' }, t('contextCustom'))),
-        note === undefined ? null : h('span', {
-          className: `ctd-quick-note${note.kind === 'ok' ? ' ctd-quick-ok' : ''}`,
-          role: note.kind === 'error' ? 'alert' : undefined,
-        }, note.kind === 'ok' ? '✓' : '!'))
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !state.picking) return
+        event.preventDefault()
+        event.stopPropagation()
+        state.picking = null
+        sync()
+      }, true)
+      let scheduled = false
+      const schedule = () => {
+        if (scheduled) return
+        scheduled = true
+        requestAnimationFrame(() => {
+          scheduled = false
+          sync()
+          for (const menu of document.querySelectorAll('[data-ctd-context]')) {
+            const host = menu.closest('[role="menu"]')
+            if (host) place(host)
+          }
+        })
+      }
+      const touchesMenu = (node) => node instanceof Element && (node.getAttribute('role') === 'menu' || node.closest('[role="menu"]') !== null || node.querySelector('[role="menu"]') !== null)
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (touchesMenu(record.target)) return schedule()
+          for (const node of record.addedNodes) if (touchesMenu(node)) return schedule()
+        }
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+      void ensure().then(schedule)
+      ctx.effect(() => () => observer.disconnect(), 'cursor-to-dsh: model menu context')
     }
 
     return {
@@ -601,22 +751,27 @@ window.__ModuleLoader__.load({
           inject: () => ({ keyRef: keyRef(), save, clear, loadContext, saveContext }),
         }, CursorKeyCard))
 
-        // A compact tier picker next to the composer's model seat. The model menu itself
-        // only exposes a non-interactive label slot, so this is the closest official seam.
-        ctx.inject(['slots', 'modelDirectories'], (scope) => {
-          const models = scope.modelDirectories
-          scope.slots.inject('conversation.input.right', () => scope.slots.register({
-            name: 'conversation.input.right',
-            id: 'cursor-context',
-            order: 40,
-            label: 'Cursor context',
-            locale: NS,
-            inject: () => ({ loadContext, saveContext, modelDirectories: models }),
-          }, CursorContextControl))
-        })
+        /** Preference plus the live per-model tier map the host publishes. */
+        const loadMenu = async () => {
+          const response = await ctx.remote.settings.describe()
+          if (response?.ok !== true) throw new Error(response?.error?.message || 'settings unavailable')
+          const namespace = (response.value?.namespaces ?? []).find((entry) => entry.ns === SETTINGS_NS)
+          const stored = namespace?.value?.context
+          const boot = globalThis[BOOT_GLOBAL]
+          // The boot payload is written per page load, so it is already there when the
+          // menu opens; the settings copy wins when the Host published a newer map.
+          return {
+            preference: typeof stored === 'string' && stored.trim() ? stored.trim().toLowerCase() : CONTEXT_DEFAULT,
+            catalog: { ...parseCatalog(boot?.contextCatalog), ...parseCatalog(namespace?.value?.contextCatalog) },
+          }
+        }
+
+        // The model menu has no child slot under the effort row. This copies that row's
+        // classes into the open menu and lists the sizes Cursor's registry offers.
+        installModelMenu(ctx, { loadMenu, saveContext })
       },
       /** Pure seams for the unit tests; the browser half itself only needs `apply`. */
-      testing: { KEY_PATTERN, CONTEXT_PATTERN, CONTEXT_DEFAULT, DEFAULT_KEY_REF, SETTINGS_NS, SLOT, BOOT_GLOBAL },
+      testing: { KEY_PATTERN, CONTEXT_PATTERN, CONTEXT_DEFAULT, DEFAULT_KEY_REF, SETTINGS_NS, SLOT, BOOT_GLOBAL, offeredTiers, effectiveTier, tierKind, parseCatalog },
     }
   },
 })

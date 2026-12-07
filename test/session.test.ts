@@ -485,6 +485,18 @@ test("a saved key reaches the live catalog without waiting out the fallback cach
   assert.equal(reads, 1);
 });
 
+test("a live catalog is reported, a fallback catalog is not", async () => {
+  const seen: string[][] = [];
+  const report = (models: any[]) => seen.push(models.map((model) => model.id));
+  await adapterFor(fakeCursor(async function* () {}), { onCatalog: report }).listModels("cursor");
+  assert.deepEqual(seen, [["m", "claude"]]);
+  await adapterFor(fakeCursor(async function* () {}), {
+    onCatalog: report,
+    resolveApiKey: async () => undefined,
+  }).listModels("cursor");
+  assert.deepEqual(seen, [["m", "claude"]]);
+});
+
 test("prewarm runs after a live catalog, not on the fallback catalog", async () => {
   const warmed: any[] = [];
   const cursor = fakeCursor(async function* () {

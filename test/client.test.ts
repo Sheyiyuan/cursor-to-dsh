@@ -127,13 +127,6 @@ function providerCard(registrations: any[]): any {
   return found;
 }
 
-/** One named slot registration. */
-function slotEntry(registrations: any[], name: string): any {
-  const found = registrations.find((entry) => entry.registration.name === name);
-  assert.ok(found, `${name} registered`);
-  return found;
-}
-
 test("the card registers into the Cursor row's settings namespace", () => {
   const { plugin, registrations, dictionaries, slotNames } = harness();
   assert.deepEqual([...plugin.inject].sort(), ["locale", "remote", "remote.credentials", "remote.settings", "slots"]);
@@ -142,17 +135,12 @@ test("the card registers into the Cursor row's settings namespace", () => {
   for (const key of Object.keys(dictionaries[0].dicts.zh)) {
     assert.ok(dictionaries[0].dicts.en[key], `en copy for ${key}`);
   }
-  assert.equal(registrations.length, 2);
-  assert.deepEqual(slotNames.sort(), ["conversation.input.right", "settings.models.provider-card"]);
+  assert.equal(registrations.length, 1);
+  assert.deepEqual(slotNames, ["settings.models.provider-card"]);
   const card = providerCard(registrations);
   assert.equal(card.registration.key, "llm-cursor");
   assert.equal(card.registration.locale, "cursor-to-dsh");
   assert.equal(typeof card.component, "function");
-  const quick = slotEntry(registrations, "conversation.input.right");
-  assert.equal(quick.registration.id, "cursor-context");
-  assert.equal(quick.registration.order, 40);
-  assert.equal(quick.registration.locale, "cursor-to-dsh");
-  assert.equal(typeof quick.component, "function");
 });
 
 test("saving writes the Host-published reference, not a hard-coded name", async () => {
@@ -234,11 +222,21 @@ test("context values accept named ends and tiers, and reject junk", () => {
   for (const value of ["", "small", "300", "300 kb", "300q"]) assert.ok(!plugin.testing.CONTEXT_PATTERN.test(value), value);
 });
 
-test("the composer quick control gets the model directory service", () => {
-  const { registrations } = harness();
-  const quick = slotEntry(registrations, "conversation.input.right");
-  const injected = quick.registration.inject();
-  assert.equal(injected.modelDirectories.directoryFor("sess-1").store.getSnapshot().current.provider, "cursor");
-  assert.equal(typeof injected.loadContext, "function");
-  assert.equal(typeof injected.saveContext, "function");
+test("the model menu uses the selected model's catalog tiers", () => {
+  const { plugin } = harness();
+  const { effectiveTier, tierKind, parseCatalog } = plugin.testing;
+  const tiers = ["256k", "500k"];
+  assert.equal(effectiveTier(tiers, "min"), "256k");
+  assert.equal(effectiveTier(tiers, "max"), "500k");
+  assert.equal(effectiveTier(tiers, "500K"), "500k");
+  assert.equal(effectiveTier(tiers, "1m"), "256k");
+  assert.equal(effectiveTier([], "max"), undefined);
+  assert.equal(tierKind("256k", tiers), "window");
+  assert.equal(tierKind("500k", tiers), "max");
+  assert.equal(tierKind("300k", ["200k", "300k", "1m"]), "");
+  assert.equal(tierKind("200k", ["200k"]), "window");
+  assert.equal(JSON.stringify(parseCatalog('{"grok-4.7":["256k","500k"]}')), '{"grok-4.7":["256k","500k"]}');
+  assert.equal(JSON.stringify(parseCatalog({ "grok-4.7": ["256k", "500k"] })), '{"grok-4.7":["256k","500k"]}');
+  assert.equal(JSON.stringify(parseCatalog({ "grok-4.7": "256k", "": ["1m"], "x": [1, "2m"] })), '{"x":["2m"]}');
+  assert.equal(JSON.stringify(parseCatalog("not json")), "{}");
 });
